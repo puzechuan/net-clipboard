@@ -203,6 +203,29 @@ describe("公开接口与页面策略", () => {
 		expect(response.status).toBe(401);
 		expect((await response.json()).error).toBe("请先登录");
 	});
+
+	it("API 支持跨域预检，供 H5 预览与 App 使用", async () => {
+		const preflight = await SELF.fetch("http://example.com/api/login", {
+			method: "OPTIONS",
+			headers: {
+				Origin: "http://localhost:5173",
+				"Access-Control-Request-Method": "POST",
+				"Access-Control-Request-Headers": "content-type,x-client,authorization",
+			},
+		});
+		expect(preflight.status).toBe(204);
+		expect(preflight.headers.get("access-control-allow-origin")).toBe("*");
+		expect(preflight.headers.get("access-control-allow-methods")).toContain("POST");
+		const allowHeaders = (preflight.headers.get("access-control-allow-headers") ?? "").toLowerCase();
+		expect(allowHeaders).toContain("authorization");
+		expect(allowHeaders).toContain("x-client");
+
+		const actual = await SELF.fetch("http://example.com/api/health", {
+			headers: { Origin: "http://localhost:5173" },
+		});
+		expect(actual.status).toBe(200);
+		expect(actual.headers.get("access-control-allow-origin")).toBe("*");
+	});
 });
 
 describe("邮箱验证码", () => {
