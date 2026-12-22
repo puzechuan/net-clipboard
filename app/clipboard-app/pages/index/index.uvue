@@ -43,7 +43,6 @@
 			</view>
 			<view v-if="latest" class="latest">
 				<view class="meta-row">
-					<text class="clip-badge">{{ latest.content_type || "text/plain" }}</text>
 					<text class="meta">{{ latest.device || latest.source }} · {{ timeAgo(latest.created_at) }}</text>
 				</view>
 				<view class="content-box small">
@@ -279,15 +278,6 @@
 		flex-direction: row;
 		align-items: center;
 		margin-bottom: 8px;
-	}
-	.clip-badge {
-		font-size: 11px;
-		color: #0b0b0b;
-		background-color: #f6f6f6;
-		border: 1px solid #e3e3e3;
-		border-radius: 6px;
-		padding: 2px 8px;
-		margin-right: 8px;
 	}
 	.meta {
 		font-size: 11px;
