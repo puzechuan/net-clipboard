@@ -7,7 +7,7 @@
 
 		<view v-else>
 			<view class="toolbar">
-				<view class="btn icon-btn" @click="load(true)">
+				<view class="btn icon-btn" @click="refresh">
 					<image class="toolbar-icon" src="/static/icons/refresh.png" mode="aspectFit"></image>
 				</view>
 				<view class="toolbar-spacer"></view>
@@ -63,7 +63,11 @@
 		return Math.floor(diff / 86400000) + " 天前";
 	}
 
-	async function load(reset) {
+	function refresh() {
+		load(true, true);
+	}
+
+	async function load(reset, manual = false) {
 		if (loading.value) return;
 		loading.value = true;
 		const lastItem = items.value.length > 0 ? items.value[items.value.length - 1] : null;
@@ -73,6 +77,7 @@
 		if (res.ok && res.data) {
 			items.value = reset ? res.data.items : items.value.concat(res.data.items);
 			hasMore.value = res.data.hasMore;
+			if (manual) uni.showToast({ title: "已刷新", icon: "success", duration: 1500 });
 		} else if (res.unauthorized) {
 			goLogin();
 		} else {
