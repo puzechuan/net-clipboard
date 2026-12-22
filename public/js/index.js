@@ -128,10 +128,9 @@ function renderHistory() {
 			.map(
 				(item) => `
 				<div class="history-item">
-					<div class="history-head">
-						<span class="clip-badge">${escapeHtml(item.content_type || "text/plain")}</span>
-						<span>${escapeHtml([item.device || item.source, relativeTime(item.created_at)].filter(Boolean).join(" · "))}</span>
-					</div>
+				<div class="history-head">
+					<span>${escapeHtml([item.device || item.source, relativeTime(item.created_at)].filter(Boolean).join(" · "))}</span>
+				</div>
 					<div class="history-preview">${escapeHtml(item.content)}</div>
 					<div class="history-actions">
 						<button type="button" class="btn small" data-action="copy-item" data-id="${item.id}">复制</button>

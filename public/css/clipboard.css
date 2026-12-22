@@ -97,14 +97,6 @@
 }
 
 /* 右侧剪贴板历史 */
-.clip-badge {
-	font-size: 11px;
-	color: var(--text);
-	background: var(--surface-soft);
-	border: 1px solid var(--border);
-	border-radius: 6px;
-	padding: 2px 8px;
-}
 .toolbar {
 	display: flex;
 	flex-wrap: wrap;
