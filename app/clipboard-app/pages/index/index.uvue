@@ -7,7 +7,6 @@
 
 			<view class="account-row">
 				<text class="account-text">账号：{{ username || "-" }}</text>
-				<text class="link" @click="goSettings">设置</text>
 			</view>
 
 			<view v-if="!loggedIn" class="empty">
@@ -32,7 +31,6 @@
 		<view class="card">
 			<view class="card-title">
 				<text class="title">最新同步</text>
-				<text class="link" @click="goHistory">查看全部</text>
 			</view>
 			<view v-if="latest" class="latest">
 				<view class="meta-row">
@@ -76,12 +74,6 @@
 
 	function goLogin() {
 		uni.reLaunch({ url: "/pages/login/login" });
-	}
-	function goSettings() {
-		uni.navigateTo({ url: "/pages/settings/settings" });
-	}
-	function goHistory() {
-		uni.navigateTo({ url: "/pages/history/history" });
 	}
 
 	function timeAgo(iso) {
@@ -241,12 +233,6 @@
 	}
 	.empty .btn {
 		margin-top: 10px;
-	}
-	.link {
-		font-size: 12px;
-		font-weight: 600;
-		color: #0b0b0b;
-		border-bottom: 1px solid #0b0b0b;
 	}
 	.meta-row {
 		flex-direction: row;
