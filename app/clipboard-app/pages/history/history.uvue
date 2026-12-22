@@ -10,6 +10,7 @@
 				<view class="btn icon-btn" @click="load(true)">
 					<image class="toolbar-icon" src="/static/icons/refresh.png" mode="aspectFit"></image>
 				</view>
+				<view class="toolbar-spacer"></view>
 				<view class="btn icon-btn" @click="clearAllItems">
 					<image class="toolbar-icon" src="/static/icons/trash.png" mode="aspectFit"></image>
 				</view>
@@ -133,23 +134,28 @@
 	}
 	.toolbar {
 		flex-direction: row;
+		align-items: center;
 		justify-content: flex-end;
-		margin-bottom: 10px;
+		margin-bottom: 12px;
 	}
 	.toolbar .btn {
 		display: flex;
-		flex: none;
-		width: 42px;
-		height: 36px;
+		flex-grow: 0;
+		flex-shrink: 0;
+		width: 44px;
+		height: 40px;
 		padding: 0;
-		margin-left: 8px;
 		align-items: center;
 		justify-content: center;
 		line-height: 1;
 	}
+	.toolbar-spacer {
+		width: 12px;
+		height: 1px;
+	}
 	.toolbar-icon {
-		width: 18px;
-		height: 18px;
+		width: 20px;
+		height: 20px;
 	}
 	.card {
 		background-color: #ffffff;
