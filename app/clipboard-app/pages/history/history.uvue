@@ -138,24 +138,13 @@
 		justify-content: flex-end;
 		margin-bottom: 12px;
 	}
-	.toolbar .btn {
-		display: flex;
-		flex-grow: 0;
-		flex-shrink: 0;
-		width: 44px;
-		height: 40px;
-		padding: 0;
-		align-items: center;
-		justify-content: center;
-		line-height: 1;
-	}
 	.toolbar-spacer {
 		width: 12px;
 		height: 1px;
 	}
 	.toolbar-icon {
-		width: 20px;
-		height: 20px;
+		width: 22px;
+		height: 22px;
 	}
 	.card {
 		background-color: #ffffff;
@@ -225,6 +214,19 @@
 	}
 	.btn.block {
 		width: 100%;
+	}
+	.icon-btn {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+		flex-grow: 0;
+		flex-shrink: 0;
+		width: 46px;
+		height: 42px;
+		padding: 0;
+		border-radius: 14px;
+		line-height: 1;
 	}
 	.empty {
 		align-items: center;
