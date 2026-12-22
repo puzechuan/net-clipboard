@@ -41,6 +41,7 @@ export const PUBLIC_ASSET_ROUTES = [
 	/^\/js\/[A-Za-z0-9_-]+\.js$/,
 	/^\/api\/[A-Za-z0-9_-]+\.js$/,
 	/^\/css\/[A-Za-z0-9_-]+\.css$/,
+	/^\/img\/[A-Za-z0-9_-]+\.(?:jpg|jpeg|png|webp|gif|svg)$/,
 ];
 
 export function isPublicAsset(pathname) {

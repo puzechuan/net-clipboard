@@ -75,6 +75,8 @@ describe("公开接口与页面策略", () => {
 		expect(script.status).toBe(200);
 		const css = await SELF.fetch("http://example.com/css/styles.css");
 		expect(css.status).toBe(200);
+		const image = await SELF.fetch("http://example.com/img/wallpaper.jpg");
+		expect(image.status).toBe(200);
 		const missing = await SELF.fetch("http://example.com/nope");
 		expect(missing.status).toBe(404);
 	});
