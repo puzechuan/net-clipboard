@@ -23,8 +23,10 @@
 			<button v-if="hasMore" class="btn block" :disabled="loading" @click="load(false)">
 				<text class="btn-text">{{ loading ? "加载中…" : "加载更多" }}</text>
 			</button>
+		</view>
 
-			<button class="btn danger block delete-all" @click="clearAllItems">
+		<view v-if="loggedIn" class="card delete-card">
+			<button class="btn danger block" @click="clearAllItems">
 				<text class="btn-text danger-text">全部删除</text>
 			</button>
 		</view>
@@ -205,15 +207,15 @@
 		width: 100%;
 	}
 	.btn.danger {
-		background-color: #ffffff;
+		background-color: #d33;
 		border-color: #d33;
-		color: #d33;
+		color: #ffffff;
 	}
 	.danger-text {
-		color: #d33;
+		color: #ffffff;
 	}
-	.delete-all {
-		margin-top: 16px;
+	.delete-card {
+		margin-top: 14px;
 	}
 	.empty {
 		align-items: center;
