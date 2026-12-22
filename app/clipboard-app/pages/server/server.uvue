@@ -11,7 +11,7 @@
 			<text class="hint">后端 Worker 的根地址，以 http:// 或 https:// 开头，不要在末尾加 /</text>
 
 			<button class="btn primary block" :disabled="saving" @click="save">
-				<text class="btn-text">{{ saving ? "保存中…" : "保存" }}</text>
+				<text class="btn-text primary-text">{{ saving ? "保存中…" : "保存" }}</text>
 			</button>
 			<button class="btn block" :disabled="testing" @click="testConnection">
 				<text class="btn-text">{{ testing ? "测试中…" : "测试连接" }}</text>
@@ -171,6 +171,10 @@
 	}
 	.btn-text {
 		text-align: center;
+		color: #0b0b0b;
+	}
+	.primary-text {
+		color: #ffffff;
 	}
 	.btn.block {
 		width: 100%;

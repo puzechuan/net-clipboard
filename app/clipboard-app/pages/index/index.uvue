@@ -23,7 +23,7 @@
 
 			<view v-if="!loggedIn" class="empty">
 				<text>请先登录账号</text>
-				<button class="btn primary block" @click="goLogin"><text class="btn-text">去登录</text></button>
+				<button class="btn primary block" @click="goLogin"><text class="btn-text primary-text">去登录</text></button>
 			</view>
 
 			<view v-else>
@@ -34,7 +34,7 @@
 				</view>
 
 				<button class="btn primary block" :disabled="sending || !localContent" @click="sync">
-					<text class="btn-text">{{ sending ? "同步中…" : "读取并推送" }}</text>
+					<text class="btn-text primary-text">{{ sending ? "同步中…" : "读取并推送" }}</text>
 				</button>
 				<text class="hint">推送后，网页端会自动显示内容</text>
 			</view>
@@ -274,6 +274,10 @@
 	}
 	.btn-text {
 		text-align: center;
+		color: #0b0b0b;
+	}
+	.primary-text {
+		color: #ffffff;
 	}
 	.btn.block {
 		width: 100%;

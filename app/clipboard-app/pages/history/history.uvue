@@ -9,7 +9,7 @@
 
 		<view v-if="!loggedIn" class="empty">
 			<text>请先登录账号</text>
-			<button class="btn primary" @click="goLogin"><text class="btn-text">去登录</text></button>
+			<button class="btn primary" @click="goLogin"><text class="btn-text primary-text">去登录</text></button>
 		</view>
 
 		<view v-else>
@@ -246,6 +246,10 @@
 	}
 	.btn-text {
 		text-align: center;
+		color: #0b0b0b;
+	}
+	.primary-text {
+		color: #ffffff;
 	}
 	.btn.block {
 		width: 100%;

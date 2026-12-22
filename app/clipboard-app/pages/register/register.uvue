@@ -78,7 +78,7 @@
 			</view>
 
 			<button class="btn primary block" :disabled="submitting" @click="submit">
-				<text class="btn-text">{{ submitting ? "注册中…" : "注册并登录" }}</text>
+				<text class="btn-text primary-text">{{ submitting ? "注册中…" : "注册并登录" }}</text>
 			</button>
 
 			<view class="auth-alt">
@@ -353,6 +353,10 @@
 	}
 	.btn-text {
 		text-align: center;
+		color: #0b0b0b;
+	}
+	.primary-text {
+		color: #ffffff;
 	}
 	.btn.block {
 		width: 100%;

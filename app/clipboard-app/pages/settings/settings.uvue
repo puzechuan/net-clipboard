@@ -24,7 +24,7 @@
 				<text class="hint">会显示在网页端历史记录中</text>
 			</view>
 
-			<button class="btn primary block" @click="save"><text class="btn-text">保存设置</text></button>
+			<button class="btn primary block" @click="save"><text class="btn-text primary-text">保存设置</text></button>
 			<button class="btn block" @click="testConnection"><text class="btn-text">测试连接</text></button>
 			<button v-if="loggedIn" class="btn block" @click="doLogout"><text class="btn-text">退出登录</text></button>
 			<button v-if="!loggedIn" class="btn block" @click="goLogin"><text class="btn-text">去登录</text></button>
@@ -229,6 +229,10 @@
 	}
 	.btn-text {
 		text-align: center;
+		color: #0b0b0b;
+	}
+	.primary-text {
+		color: #ffffff;
 	}
 	.btn.block {
 		width: 100%;
