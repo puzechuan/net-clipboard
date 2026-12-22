@@ -1,0 +1,66 @@
+// Android 原生插件入口：配置开关、取走待上传队列、无障碍服务状态。
+// 混编 Kotlin 类与 UTS 默认包名一致（uts.sdk.modules.utsClipboardCapture），无需 import。
+import { UTSAndroid } from "io.dcloud.uts"
+import Settings from "android.provider.Settings"
+import Intent from "android.content.Intent"
+
+import {
+	Configure,
+	DrainPending,
+	RequeuePending,
+	MarkLocalWrite,
+	IsAccessibilityEnabled,
+	OpenAccessibilitySettings
+} from "../interface.uts"
+
+const SERVICE_SUFFIX = "uts.sdk.modules.utsClipboardCapture.ClipboardCaptureService"
+
+function appContext() {
+	return UTSAndroid.getAppContext()
+}
+
+export const configure: Configure = function (enabled: boolean): void {
+	const ctx = appContext()
+	if (ctx == null) return
+	CaptureStore.setEnabled(ctx, enabled)
+}
+
+export const drainPending: DrainPending = function (): Array<string> {
+	const ctx = appContext()
+	if (ctx == null) return []
+	const native = CaptureStore.drain(ctx)
+	return Array.fromNative(native)
+}
+
+export const requeuePending: RequeuePending = function (text: string): void {
+	const ctx = appContext()
+	if (ctx == null) return
+	CaptureStore.requeue(ctx, text)
+}
+
+export const markLocalWrite: MarkLocalWrite = function (text: string): void {
+	const ctx = appContext()
+	if (ctx == null) return
+	CaptureStore.markLocalWrite(ctx, text)
+}
+
+export const isAccessibilityEnabled: IsAccessibilityEnabled = function (): boolean {
+	const ctx = appContext()
+	if (ctx == null) return false
+	try {
+		const enabled = Settings.Secure.getInt(ctx.getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, 0)
+		if (enabled === 0) return false
+		const list = Settings.Secure.getString(ctx.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?? ""
+		return list.indexOf(ctx.getPackageName() + "/" + SERVICE_SUFFIX) >= 0
+	} catch (e) {
+		return false
+	}
+}
+
+export const openAccessibilitySettings: OpenAccessibilitySettings = function (): void {
+	const ctx = appContext()
+	if (ctx == null) return
+	const intent = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+	intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+	ctx.startActivity(intent)
+}

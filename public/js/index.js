@@ -1,6 +1,13 @@
 import { getMe } from "../api/user-api.js";
 import { getConfig } from "../api/config-api.js";
-import { getDevices, getHistory, pushClipboard, deleteClip, clearClips } from "../api/clipboard-api.js";
+import {
+	getDevices,
+	getHistory,
+	pushClipboard,
+	deleteClip,
+	clearClips,
+	revokeDeviceSession,
+} from "../api/clipboard-api.js";
 import { mountUserMenu } from "./user-menu.js";
 import { escapeHtml, toast, expireSession } from "./auth-common.js";
 
@@ -21,6 +28,8 @@ const state = {
 	maxContentLength: 100000,
 	mode: "view", // view | compose
 	syncing: false, // 读取剪贴板 / 粘贴同步进行中，防止重复推送
+	currentSessionId: "", // 当前会话 id，移除设备时用于排除自己
+	menuDevice: "", // 右键菜单当前针对的设备
 };
 
 function handleAuthError(error) {
@@ -217,6 +226,7 @@ async function fetchDevices() {
 	try {
 		const result = await getDevices();
 		state.devices = result.devices || [];
+		state.currentSessionId = result.current_session_id || "";
 		return true;
 	} catch (error) {
 		if (handleAuthError(error)) return false;
@@ -277,6 +287,86 @@ function switchDevice(device) {
 	rememberDevice(device);
 	render();
 	refreshHistory({ quiet: true });
+}
+
+// 设备右键菜单：列出该设备名下除当前会话外的所有会话 id
+function removableSessions(device) {
+	const ids = Array.isArray(device?.session_ids) ? device.session_ids : [];
+	return ids.filter((id) => id !== state.currentSessionId);
+}
+
+function closeDeviceMenu() {
+	$("#deviceMenu").classList.add("hidden");
+	state.menuDevice = "";
+}
+
+function openDeviceMenu(event, deviceButton) {
+	event.preventDefault();
+	const name = deviceButton.dataset.device || "";
+	const device = state.devices.find((d) => d.device === name);
+	if (!device) return;
+	state.menuDevice = name;
+
+	const menu = $("#deviceMenu");
+	const removeBtn = menu.querySelector('[data-menu-action="remove-device"]');
+	const targets = removableSessions(device);
+	$("#deviceMenuTitle").textContent = name;
+	removeBtn.disabled = targets.length === 0;
+	removeBtn.title = targets.length === 0 ? "当前设备无法移除，请在账户菜单退出登录" : "";
+
+	menu.classList.remove("hidden");
+	// 先显示再测量，确保 getBoundingClientRect 拿到尺寸
+	const rect = menu.getBoundingClientRect();
+	const x = Math.min(event.clientX, window.innerWidth - rect.width - 8);
+	const y = Math.min(event.clientY, window.innerHeight - rect.height - 8);
+	menu.style.left = `${Math.max(8, x)}px`;
+	menu.style.top = `${Math.max(8, y)}px`;
+}
+
+async function removeCurrentDevice() {
+	const device = state.devices.find((d) => d.device === state.menuDevice);
+	closeDeviceMenu();
+	if (!device) return;
+	const targets = removableSessions(device);
+	if (targets.length === 0) {
+		toast("当前设备无法移除，请在账户菜单退出登录", "error");
+		return;
+	}
+	const tip =
+		targets.length > 1
+			? `设备「${device.device}」有 ${targets.length} 个登录会话，确定全部移除吗？其登录状态会立即失效，剪贴板记录也会一并删除。`
+			: `确定移除设备「${device.device}」吗？其登录状态会立即失效，剪贴板记录也会一并删除。`;
+	if (!confirm(tip)) return;
+
+	let removed = 0;
+	let clipboardDeleted = 0;
+	try {
+		for (const id of targets) {
+			const result = await revokeDeviceSession(id);
+			removed += Number(result.deleted) || 0;
+			clipboardDeleted += Number(result.clipboard_deleted) || 0;
+		}
+		toast(
+			clipboardDeleted > 0
+				? `已移除 ${removed} 个会话，清除 ${clipboardDeleted} 条记录`
+				: `已移除 ${removed} 个会话`,
+			"success",
+		);
+		// 若移除的是当前查看的设备，重置选择避免停在已删除设备上
+		if (state.selectedDevice === device.device) {
+			state.selectedDevice = "";
+			rememberDevice("");
+			state.items = [];
+			state.hasMore = false;
+			state.loading = false;
+			state.requestId += 1;
+		}
+		await reloadAll();
+	} catch (error) {
+		if (handleAuthError(error)) return;
+		toast(error.message || "移除设备失败", "error");
+		await reloadAll();
+	}
 }
 
 function startPolling() {
@@ -488,7 +578,26 @@ async function loadConfig() {
 	}
 }
 
+// 设备右键菜单事件
+document.addEventListener("contextmenu", (event) => {
+	const deviceButton = event.target.closest(".device-item");
+	if (deviceButton) {
+		openDeviceMenu(event, deviceButton);
+		return;
+	}
+	closeDeviceMenu();
+});
+
 document.addEventListener("click", (event) => {
+	const menuAction = event.target.closest("[data-menu-action]");
+	if (menuAction) {
+		if (menuAction.dataset.menuAction === "remove-device" && !menuAction.disabled) {
+			removeCurrentDevice();
+		}
+		return;
+	}
+	if (!event.target.closest("#deviceMenu")) closeDeviceMenu();
+
 	const deviceButton = event.target.closest(".device-item");
 	if (deviceButton) {
 		switchDevice(deviceButton.dataset.device || "");
@@ -520,6 +629,12 @@ document.addEventListener("click", (event) => {
 	} else if (action === "save-compose") {
 		saveCompose();
 	}
+});
+
+window.addEventListener("scroll", closeDeviceMenu, true);
+window.addEventListener("resize", closeDeviceMenu);
+document.addEventListener("keydown", (event) => {
+	if (event.key === "Escape") closeDeviceMenu();
 });
 
 document.addEventListener("change", (event) => {

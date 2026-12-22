@@ -34,3 +34,8 @@ export function clearClips(device) {
 	const query = device ? `?device=${encodeURIComponent(device)}` : "";
 	return request(`/api/clipboard${query}`, { method: "DELETE" });
 }
+
+// 移除某个已登录会话（令其登录态失效，并在无同名活跃会话时清理剪贴板记录）
+export function revokeDeviceSession(id) {
+	return request(`/api/console/sessions/${encodeURIComponent(id)}`, { method: "DELETE" });
+}

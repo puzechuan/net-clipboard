@@ -55,6 +55,7 @@
 		pushClipboard,
 		getLatest,
 	} from "../../common/api.js";
+	import { markUploaded, markSelfWrite } from "../../common/capture.js";
 
 	const loggedIn = ref(false);
 	const username = ref("");
@@ -113,6 +114,7 @@
 		const res = await pushClipboard(localContent.value, "text/plain", clientId);
 		sending.value = false;
 		if (res.ok) {
+			markUploaded(localContent.value);
 			const duplicate = !!(res.data && res.data.duplicate);
 			const message = duplicate ? "内容已存在，未重复上传" : "同步成功";
 			uni.showToast({ title: message, icon: "success", duration: 2500 });
@@ -129,6 +131,7 @@
 
 	async function copyLatest() {
 		if (!latest.value) return;
+		markSelfWrite(latest.value.content);
 		const ok = await writeLocalClipboard(latest.value.content);
 		uni.showToast({ title: ok ? "已复制" : "复制失败", icon: ok ? "success" : "none" });
 	}

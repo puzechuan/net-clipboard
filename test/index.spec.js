@@ -704,7 +704,7 @@ describe("剪贴板接口", () => {
 			headers: { cookie },
 		});
 		expect(devicesRes.status).toBe(200);
-		const { devices } = await devicesRes.json();
+		const { devices, current_session_id } = await devicesRes.json();
 		const names = devices.map((d) => d.device);
 		expect(names).toEqual(expect.arrayContaining(["Pixel 9", "浏览器"]));
 		expect(devices.find((d) => d.device === "浏览器").current).toBe(true);
@@ -712,6 +712,15 @@ describe("剪贴板接口", () => {
 			client: "app",
 			current: false,
 		});
+		// 设备列表需带会话 id，供网页端右键「移除设备」精确撤销
+		expect(typeof current_session_id).toBe("string");
+		expect(current_session_id.length).toBeGreaterThan(0);
+		for (const device of devices) {
+			expect(Array.isArray(device.session_ids)).toBe(true);
+			expect(device.session_ids.length).toBeGreaterThan(0);
+		}
+		const browserDevice = devices.find((d) => d.device === "浏览器");
+		expect(browserDevice.session_ids).toContain(current_session_id);
 
 		const pixelHistory = await (
 			await SELF.fetch(

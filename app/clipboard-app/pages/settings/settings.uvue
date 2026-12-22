@@ -24,6 +24,27 @@
 			<text class="hint">默认读取手机厂商定义的名称，可自定义，会显示在网页端历史记录中</text>
 		</view>
 
+		<view class="card">
+			<text class="label">自动同步方式</text>
+			<view class="menu-row" @click="toggleAutoCapture">
+				<text class="menu-text">前台自动采集</text>
+				<text class="switch" :class="autoCapture ? 'switch-on' : ''">{{ autoCapture ? "已开启" : "已关闭" }}</text>
+			</view>
+			<text class="hint">切回 App 时读取系统剪贴板，内容变化就自动同步。iOS 只能捕获最近一次复制。</text>
+			<view class="menu-divider"></view>
+			<view class="menu-row" @click="toggleBackgroundCapture">
+				<text class="menu-text">无障碍后台监听</text>
+				<text class="switch" :class="backgroundCapture ? 'switch-on' : ''">{{ backgroundCapture ? "已开启" : "已关闭" }}</text>
+			</view>
+			<text class="hint">仅 Android。开启后需在系统设置里授权「ZETAI 剪贴板监听」；部分机型受系统限制可能读不到剪贴板。</text>
+			<view class="menu-divider"></view>
+			<view class="menu-row" @click="openAccessibility">
+				<text class="menu-text">无障碍服务状态</text>
+				<text class="menu-value">{{ accessibilityOn ? "系统已授权" : "未授权 / 不支持" }}</text>
+			</view>
+			<text class="hint">选中文本同步：在任意 App 长按选中文字，从菜单选「同步到 ZETAI」，回到 App 后自动上传。</text>
+		</view>
+
 		<view class="card menu-card">
 			<view class="menu-row" @click="goDevices">
 				<text class="menu-text">设备管理</text>
@@ -49,18 +70,56 @@
 		getMe,
 		logout,
 		clearSession,
+		isAccessibilityEnabled,
+		openAccessibilitySettings,
 	} from "../../common/api.js";
+	import { syncNativeConfig } from "../../common/capture.js";
 
 	const form = ref({ device: "" });
 	const username = ref("");
 	const email = ref("");
 	const loggedIn = ref(false);
+	const autoCapture = ref(true);
+	const backgroundCapture = ref(false);
+	const accessibilityOn = ref(false);
+
+	function toggleAutoCapture() {
+		autoCapture.value = !autoCapture.value;
+		updateSettings({ autoCapture: autoCapture.value });
+		uni.showToast({ title: autoCapture.value ? "前台自动采集已开启" : "前台自动采集已关闭", icon: "none" });
+	}
+
+	function toggleBackgroundCapture() {
+		backgroundCapture.value = !backgroundCapture.value;
+		updateSettings({ backgroundCapture: backgroundCapture.value });
+		syncNativeConfig();
+		if (backgroundCapture.value) {
+			uni.showModal({
+				title: "开启后台监听",
+				content: "将前往系统设置开启「ZETAI 剪贴板监听」无障碍服务。部分机型受 Android 限制可能无法读取剪贴板。",
+				confirmText: "去设置",
+				success: (res) => { if (res.confirm) openAccessibilitySettings(); },
+			});
+		} else {
+			uni.showToast({ title: "后台监听已关闭", icon: "none" });
+		}
+	}
+
+	function openAccessibility() {
+		accessibilityOn.value = isAccessibilityEnabled();
+		if (!accessibilityOn.value) openAccessibilitySettings();
+		else uni.showToast({ title: "系统已授权无障碍服务", icon: "none" });
+	}
 
 	onShow(async () => {
 		const settings = getSettings();
 		form.value = { device: settings.device };
 		username.value = settings.username;
 		loggedIn.value = isLoggedIn();
+		autoCapture.value = settings.autoCapture !== false;
+		backgroundCapture.value = settings.backgroundCapture === true;
+		accessibilityOn.value = isAccessibilityEnabled();
+		syncNativeConfig();
 		if (!loggedIn.value) return;
 		const res = await getMe();
 		if (res.ok && res.data && res.data.user) {
@@ -212,6 +271,22 @@
 	.menu-divider {
 		height: 1px;
 		background-color: #e3e3e3;
+	}
+	.switch {
+		font-size: 12px;
+		color: #757575;
+		padding: 4px 10px;
+		border: 1px solid #e3e3e3;
+		border-radius: 12px;
+	}
+	.switch-on {
+		color: #ffffff;
+		background-color: #111111;
+		border-color: #111111;
+	}
+	.menu-value {
+		font-size: 12px;
+		color: #757575;
 	}
 	.btn {
 		box-sizing: border-box;

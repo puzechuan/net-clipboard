@@ -1,0 +1,8 @@
+// 剪贴板采集插件对外 API 声明（跨平台统一契约）
+
+export type Configure = (enabled: boolean) => void
+export type DrainPending = () => Array<string>
+export type RequeuePending = (text: string) => void
+export type MarkLocalWrite = (text: string) => void
+export type IsAccessibilityEnabled = () => boolean
+export type OpenAccessibilitySettings = () => void

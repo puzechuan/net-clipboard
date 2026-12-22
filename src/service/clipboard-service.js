@@ -210,12 +210,16 @@ export function registerClipboardService(api) {
 					client: row.client,
 					current: row.id === currentId,
 					last_login_at: row.created_at,
+					session_ids: [row.id],
 				});
-			} else if (row.id === currentId) {
-				existing.current = true;
+			} else {
+				if (row.id === currentId) existing.current = true;
+				existing.session_ids.push(row.id);
 			}
 		}
-		return c.json({ devices: Array.from(grouped.values()) });
+		// session_ids 供前端右键「移除设备」精确撤销该设备名下全部会话；
+		// current_session_id 让前端排除当前会话，避免移除自己导致掉线。
+		return c.json({ devices: Array.from(grouped.values()), current_session_id: currentId });
 	});
 
 	// 读取最新一条；?after=<id> 用于低成本轮询

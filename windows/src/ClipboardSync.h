@@ -12,7 +12,8 @@ class QClipboard;
 // 双向同步引擎：
 //  - 本机剪贴板变化（防抖 + 去重）→ POST /api/clipboard
 //  - 定时 GET /api/clipboard?after=<id> → 有新内容时写回本机剪贴板
-// 用 m_ignoreText / m_lastUploadedText 打断「写回又触发上传」的回环。
+// 用「远端写回时间戳 + 内容」打断「写回又触发上传」的回环，避免把别的设备的内容
+// 又当成桌面端本机内容上传回去。
 class ClipboardSync : public QObject {
 	Q_OBJECT
 public:
@@ -51,6 +52,8 @@ private:
 	QString m_queuedText;
 	QString m_ignoreText;
 	QString m_lastUploadedText;
+	QString m_remoteWriteText;   // 最近一次由远端内容写回本机剪贴板的文本
+	qint64 m_remoteWriteAtMs = 0; // 写回时间戳（毫秒），用于识别回环
 	qint64 m_lastSeenId = 0;
 	bool m_running = false;
 	bool m_polling = false;

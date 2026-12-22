@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+	<string name="zetai_process_text_label">同步到 ZETAI</string>
+	<string name="zetai_accessibility_label">ZETAI 剪贴板监听</string>
+	<string name="zetai_accessibility_desc">开启后，可在后台监听系统剪贴板的复制内容并自动同步到 ZETAI 剪切板。仅用于同步你主动复制的文本。</string>
+</resources>

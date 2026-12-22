@@ -2,6 +2,55 @@
 // 登录后后端返回会话 token，本机保存后通过 Authorization: Bearer 发送。
 // 所有请求带 X-Client: app，后端据此在登录响应里返回 token（网页端只走 Cookie）。
 
+// Android 原生采集插件（仅 App-Android 编译；H5/iOS 下函数返回安全默认值）
+// #ifdef APP-ANDROID
+import * as ClipboardCapture from "@/uni_modules/uts-clipboard-capture";
+// #endif
+
+export function configureCapture(enabled) {
+	// #ifdef APP-ANDROID
+	try { ClipboardCapture.configure(!!enabled); } catch (e) {}
+	// #endif
+}
+
+export function isAccessibilityEnabled() {
+	// #ifdef APP-ANDROID
+	try { return !!ClipboardCapture.isAccessibilityEnabled(); } catch (e) { return false; }
+	// #endif
+	// #ifndef APP-ANDROID
+	return false;
+	// #endif
+}
+
+export function openAccessibilitySettings() {
+	// #ifdef APP-ANDROID
+	try { ClipboardCapture.openAccessibilitySettings(); } catch (e) {}
+	// #endif
+}
+
+export function markLocalWrite(text) {
+	// #ifdef APP-ANDROID
+	try { ClipboardCapture.markLocalWrite(text || ""); } catch (e) {}
+	// #endif
+}
+
+// 取走原生侧待上传队列（选中文本菜单 / 无障碍服务捕获的内容）
+export function drainPending() {
+	// #ifdef APP-ANDROID
+	try { return ClipboardCapture.drainPending() || []; } catch (e) { return []; }
+	// #endif
+	// #ifndef APP-ANDROID
+	return [];
+	// #endif
+}
+
+// 上传失败时把文本退回原生队列，下次回到前台重试
+export function requeuePending(text) {
+	// #ifdef APP-ANDROID
+	try { ClipboardCapture.requeuePending(text || ""); } catch (e) {}
+	// #endif
+}
+
 const SETTINGS_KEY = "net_clipboard_settings";
 
 // 读取手机厂商定义的设备名称（品牌 + 型号，如 "Xiaomi 23127PN0CC" / "Pixel 9"）
@@ -25,7 +74,7 @@ export function getDeviceName() {
 }
 
 function defaultSettings() {
-	return { server: "", device: getDeviceName(), token: "", username: "" };
+	return { server: "", device: getDeviceName(), token: "", username: "", autoCapture: true, backgroundCapture: false };
 }
 
 export function getSettings() {
@@ -38,6 +87,8 @@ export function getSettings() {
 				device: String(parsed.device || "") || getDeviceName(),
 				token: String(parsed.token || ""),
 				username: String(parsed.username || ""),
+				autoCapture: parsed.autoCapture !== false,
+				backgroundCapture: parsed.backgroundCapture === true,
 			};
 		}
 	} catch (e) {

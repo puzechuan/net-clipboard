@@ -3,8 +3,15 @@
 #include "AppSettings.h"
 
 #include <QClipboard>
+#include <QDateTime>
 #include <QGuiApplication>
 #include <QUuid>
+
+namespace {
+// 远端内容写回本机剪贴板后，Windows 可能延迟发出多次 dataChanged。
+// 该时间窗内再次读到相同文本视为回环，不再上传。
+constexpr qint64 ECHO_GUARD_MS = 3000;
+}
 
 ClipboardSync::ClipboardSync(ApiClient *api, QObject *parent)
 	: QObject(parent), m_api(api), m_clipboard(QGuiApplication::clipboard()) {
@@ -22,6 +29,8 @@ void ClipboardSync::start() {
 	m_lastSeenId = AppSettings::instance().lastSeenId();
 	m_lastUploadedText.clear();
 	m_ignoreText.clear();
+	m_remoteWriteText.clear();
+	m_remoteWriteAtMs = 0;
 	reloadSettings();
 	emit statusChanged(QStringLiteral("自动同步已开启"));
 	poll();
@@ -54,6 +63,15 @@ void ClipboardSync::onClipboardChanged() {
 	if (!m_running || !AppSettings::instance().autoUpload()) return;
 	const QString text = m_clipboard->text();
 	if (text.isEmpty()) return;
+
+	// 用远端写回时间戳判定回环：延迟到达的多次 dataChanged 也能拦住，
+	// 避免把手机端刚同步过来的内容又从桌面端上传一遍（导致记录来源变成电脑）。
+	const qint64 now = QDateTime::currentMSecsSinceEpoch();
+	if (!m_remoteWriteText.isEmpty() && text == m_remoteWriteText &&
+		m_remoteWriteAtMs > 0 && now - m_remoteWriteAtMs <= ECHO_GUARD_MS) {
+		m_ignoreText.clear();
+		return;
+	}
 
 	// 自己写入剪贴板导致的 dataChanged，直接吞掉
 	if (!m_ignoreText.isEmpty() && text == m_ignoreText) {
@@ -163,5 +181,7 @@ void ClipboardSync::handleLatest(const ApiClient::Result &result) {
 void ClipboardSync::applyToLocalClipboard(const QString &text) {
 	m_ignoreText = text;
 	m_lastUploadedText = text;
+	m_remoteWriteText = text;
+	m_remoteWriteAtMs = QDateTime::currentMSecsSinceEpoch();
 	m_clipboard->setText(text);
 }

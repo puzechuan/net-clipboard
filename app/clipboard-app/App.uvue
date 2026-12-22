@@ -1,4 +1,6 @@
 <script setup>
+	import { captureOnForeground, flushPendingUploads, syncNativeConfig } from './common/capture.js'
+
 	// #ifdef APP-ANDROID || APP-HARMONY
 	let firstBackTime = 0
 	// #endif
@@ -9,6 +11,10 @@
 
 	onAppShow(() => {
 		console.log('App Show')
+		syncNativeConfig()
+		// 先上传原生组件（选中文本菜单 / 无障碍服务）捕获的队列，
+		// 再做前台采集；这样同一段内容已写入基线后不会被重复触发。
+		flushPendingUploads().then(() => captureOnForeground())
 	})
 
 	onAppHide(() => {

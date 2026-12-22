@@ -1,0 +1,11 @@
+{
+  "id": "uts-clipboard-capture",
+  "displayName": "剪贴板采集（ZETAI）",
+  "version": "1.0.0",
+  "description": "Android 原生剪贴板采集：系统选中文本菜单 + 无障碍后台监听，捕获内容进入待上传队列，由 JS 层复用登录态上传。",
+  "uni_modules": {
+    "platforms": {
+      "app-android": {}
+    }
+  }
+}

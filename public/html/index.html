@@ -48,7 +48,7 @@
 				<div class="device-list" id="deviceList"></div>
 
 				<div class="side-foot">
-					<span class="side-hint">点击设备查看记录 · 按 Ctrl+V 粘贴即同步</span>
+					<span class="side-hint">点击设备查看记录 · 右键移除设备 · 按 Ctrl+V 粘贴即同步</span>
 				</div>
 			</aside>
 
@@ -104,6 +104,17 @@
 				</div>
 			</section>
 		</main>
+
+		<div id="deviceMenu" class="context-menu hidden" role="menu">
+			<div class="context-menu-head" id="deviceMenuTitle"></div>
+			<button type="button" class="context-menu-item danger-text" data-menu-action="remove-device" role="menuitem">
+				<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false" aria-hidden="true">
+					<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5" />
+				</svg>
+				移除设备
+			</button>
+			<div class="context-menu-note">移除后该设备立即退出登录，其剪贴板记录一并删除</div>
+		</div>
 
 		<div id="toast" class="toast hidden" role="status"></div>
 		<script type="module" src="/js/index.js"></script>
