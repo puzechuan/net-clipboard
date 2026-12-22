@@ -85,6 +85,12 @@ void MainWindow::setupUi() {
 	auto *bar = new QHBoxLayout();
 	bar->setSpacing(8);
 	m_statusLabel = new QLabel(QStringLiteral("未登录"), central);
+	// 搜索框放在同步状态提示旁，全局跨设备搜索
+	m_search = new QLineEdit(central);
+	m_search->setPlaceholderText(QStringLiteral("搜索内容或设备名…"));
+	m_search->setClearButtonEnabled(true);
+	m_search->setMinimumWidth(220);
+	m_search->setToolTip(QStringLiteral("跨设备全局搜索剪贴板内容或设备名"));
 	m_refreshButton = new QPushButton(QStringLiteral("刷新"), central);
 	m_refreshButton->setToolTip(QStringLiteral("立即同步并刷新列表"));
 	m_pushButton = new QPushButton(QStringLiteral("推送剪贴板"), central);
@@ -104,7 +110,8 @@ void MainWindow::setupUi() {
 	moreMenu->addSeparator();
 	auto *logoutAction = moreMenu->addAction(QStringLiteral("退出登录"));
 	m_moreButtonTop->setMenu(moreMenu);
-	bar->addWidget(m_statusLabel, 1);
+	bar->addWidget(m_statusLabel);
+	bar->addWidget(m_search, 1);
 	bar->addWidget(m_refreshButton);
 	bar->addWidget(m_pushButton);
 	bar->addWidget(m_moreButtonTop);
@@ -128,12 +135,8 @@ void MainWindow::setupUi() {
 	// 中栏：选中设备的历史记录
 	auto *left = new QWidget(splitter);
 	auto *leftLayout = new QVBoxLayout(left);
-	m_search = new QLineEdit(left);
-	m_search->setPlaceholderText(QStringLiteral("搜索内容或设备名…"));
-	m_search->setClearButtonEnabled(true);
 	m_list = new QListWidget(left);
 	m_list->setAlternatingRowColors(true);
-	leftLayout->addWidget(m_search);
 	leftLayout->addWidget(m_list, 1);
 	auto *leftButtons = new QHBoxLayout();
 	m_moreButton = new QPushButton(QStringLiteral("加载更多"), left);
