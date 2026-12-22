@@ -10,6 +10,7 @@ import {
 	requestEmailCode,
 	validEmail,
 } from "./email-code-service.js";
+import { allowRegistration } from "./config-service.js";
 
 function iterations(env) {
 	const value = Number(env.PASSWORD_ITERATIONS);
@@ -36,6 +37,7 @@ export function registerUserService(api) {
 	// 发送注册邮箱验证码
 	api.post("/email-code", async (c) => {
 		const { env } = c;
+		if (!(await allowRegistration(env))) return fail(c, 403, "当前暂未开放注册");
 		const body = await readJson(c);
 		if (!body) return fail(c, 400, "请求格式错误");
 
@@ -64,6 +66,7 @@ export function registerUserService(api) {
 
 	api.post("/register", async (c) => {
 		const { env } = c;
+		if (!(await allowRegistration(env))) return fail(c, 403, "当前暂未开放注册");
 		const body = await readJson(c);
 		if (!body) return fail(c, 400, "请求格式错误");
 
@@ -109,7 +112,7 @@ export function registerUserService(api) {
 		}
 
 		const userId = Number(result.meta?.last_row_id);
-		const token = await signIn(c, userId);
+		const token = await signIn(c, userId, { device: body.device });
 		const user = { id: userId, username, email, created_at: createdAt, is_admin: false };
 		return c.json(wantsToken(c) ? { user, token } : { user }, 201);
 	});
@@ -121,15 +124,16 @@ export function registerUserService(api) {
 		const password = String(body.password ?? "");
 
 		const user = await c.env.DB.prepare(
-			"SELECT id, username, email, password_hash, created_at, is_admin FROM users WHERE username = ? OR email = ?",
+			"SELECT id, username, email, password_hash, created_at, is_admin, disabled FROM users WHERE username = ? OR email = ?",
 		)
 			.bind(identifier, normalizeEmail(identifier))
 			.first();
 		if (!user || !(await verifySecret(password, user.password_hash))) {
 			return fail(c, 401, "用户名或密码错误");
 		}
+		if (user.disabled) return fail(c, 403, "账号已被禁用，请联系管理员");
 
-		const token = await signIn(c, user.id);
+		const token = await signIn(c, user.id, { device: body.device });
 		const payload = { user: publicUser(user) };
 		if (wantsToken(c)) payload.token = token;
 		return c.json(payload);

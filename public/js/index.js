@@ -209,7 +209,10 @@ async function boot() {
 	try {
 		const { user } = await getMe();
 		state.user = user;
-		mountUserMenu($("#account"), user, { redirect: "/login" });
+		mountUserMenu($("#account"), user, {
+			items: [{ label: "控制台", href: "/console" }],
+			redirect: "/login",
+		});
 	} catch (error) {
 		if (error.status === 401) return goLogin();
 		toast(error.message || "加载失败", "error");

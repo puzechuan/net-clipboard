@@ -1,7 +1,27 @@
 import { getMe, register, sendEmailCode } from "../api/user-api.js";
+import { getConfig } from "../api/config-api.js";
 import { nextTarget, showNotice, startCountdown, toast, validEmail } from "./auth-common.js";
 
 const $ = (selector) => document.querySelector(selector);
+let registrationOpen = true;
+
+// 管理后台关闭注册时，禁用表单并给出提示
+(async () => {
+	try {
+		const config = await getConfig();
+		if (config && config.allow_registration === false) {
+			registrationOpen = false;
+			showNotice("当前暂未开放注册，请联系管理员。");
+			$("#registerForm")
+				.querySelectorAll("input, button")
+				.forEach((el) => {
+					el.disabled = true;
+				});
+		}
+	} catch {
+		/* 取不到配置时保持默认，提交时由服务端校验 */
+	}
+})();
 
 // 把 next 参数带到登录入口
 const next = new URLSearchParams(location.search).get("next");
@@ -22,6 +42,10 @@ if (next) {
 
 const sendCodeBtn = $("#sendCodeBtn");
 sendCodeBtn.addEventListener("click", async () => {
+	if (!registrationOpen) {
+		showNotice("当前暂未开放注册，请联系管理员。");
+		return;
+	}
 	const email = $("#email").value.trim();
 	if (!validEmail(email)) {
 		showNotice("请输入正确的邮箱地址");
@@ -45,6 +69,10 @@ sendCodeBtn.addEventListener("click", async () => {
 
 $("#registerForm").addEventListener("submit", async (event) => {
 	event.preventDefault();
+	if (!registrationOpen) {
+		showNotice("当前暂未开放注册，请联系管理员。");
+		return;
+	}
 	const button = $("#registerSubmit");
 	$("#authNotice").classList.add("hidden");
 

@@ -88,7 +88,7 @@ export function registerInitService(api) {
 			(await env.DB.prepare("SELECT id FROM users WHERE username = ?").bind(username).first())?.id;
 		if (!userId) return fail(c, 500, "创建管理员失败");
 
-		const token = await signIn(c, userId);
+		const token = await signIn(c, userId, { device: body.device });
 		const user = { id: userId, username, email: null, created_at: createdAt, is_admin: true };
 		const payload = { user: publicUser(user) };
 		if ((c.req.header("x-client") ?? "").toLowerCase() === "app") payload.token = token;

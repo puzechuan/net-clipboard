@@ -34,6 +34,8 @@ export function isInitPhaseRoute(method, pathname) {
 export const PAGE_ASSETS = new Map([
 	["/", "/html/index.html"],
 	["/index.html", "/html/index.html"],
+	["/console", "/html/console.html"],
+	["/console.html", "/html/console.html"],
 	["/login", "/html/login.html"],
 	["/login.html", "/html/login.html"],
 	["/register", "/html/register.html"],
@@ -43,7 +45,10 @@ export const PAGE_ASSETS = new Map([
 ]);
 
 const INDEX_PAGE_ASSET = "/html/index.html";
+const CONSOLE_PAGE_ASSET = "/html/console.html";
 const INIT_PAGE_ASSET = "/html/init.html";
+// 需要登录才能访问的页面
+const PROTECTED_PAGES = new Set([INDEX_PAGE_ASSET, CONSOLE_PAGE_ASSET]);
 
 // 登录后才能访问会跳走的页面：已登录用户不必再看登录/注册页
 const AUTH_PAGES = new Set(["/html/login.html", "/html/register.html"]);
@@ -101,29 +106,83 @@ function getSessionToken(request) {
 	return { token: null, source: null };
 }
 
-export async function getSessionUserId(c) {
+// 当前请求的会话信息（已校验过期与被禁用用户）；无有效会话返回 null
+export async function getSession(c) {
 	const { token } = getSessionToken(c.req.raw);
 	if (!token) return null;
 	const tokenHash = await sha256Hex(token);
 	const row = await c.env.DB.prepare(
-		"SELECT user_id FROM sessions WHERE token_hash = ? AND expires_at > ?",
+		"SELECT s.user_id FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ? AND u.disabled = 0",
 	)
 		.bind(tokenHash, nowSeconds())
 		.first();
-	return row ? row.user_id : null;
+	return row ? { userId: row.user_id, tokenHash } : null;
+}
+
+export async function getSessionUserId(c) {
+	const session = await getSession(c);
+	return session ? session.userId : null;
+}
+
+function detectClient(request) {
+	return (request.headers.get("x-client") ?? "").toLowerCase() === "app" ? "app" : "web";
+}
+
+// 把 User-Agent 归纳成简短可读的设备描述，例如 "Chrome · Windows"
+function summarizeUserAgent(ua) {
+	if (!ua) return "";
+	const browser = /Edg\//.test(ua)
+		? "Edge"
+		: /Chrome\//.test(ua)
+			? "Chrome"
+			: /Firefox\//.test(ua)
+				? "Firefox"
+				: /Safari\//.test(ua)
+					? "Safari"
+					: "浏览器";
+	const os = /Windows/.test(ua)
+		? "Windows"
+		: /Android/.test(ua)
+			? "Android"
+			: /iPhone|iPad|iOS/.test(ua)
+				? "iOS"
+				: /Mac OS X|Macintosh/.test(ua)
+					? "macOS"
+					: /Linux/.test(ua)
+						? "Linux"
+						: "";
+	return os ? `${browser} · ${os}` : browser;
+}
+
+function cleanLabel(value, maxLength) {
+	return String(value ?? "")
+		.replace(/[\r\n\t]/g, " ")
+		.trim()
+		.slice(0, maxLength);
 }
 
 // 登录并写入会话 Cookie；返回原始 token 供 App 端使用
-export async function signIn(c, userId) {
+// options.device 可传入设备名（App 端传设备设置，网页端不传则由 UA 推断）
+export async function signIn(c, userId, options = {}) {
 	const token = randomToken(32);
 	const tokenHash = await sha256Hex(token);
 	const now = nowSeconds();
+	const request = c.req.raw;
+	const client = detectClient(request);
+	const userAgent = cleanLabel(request.headers.get("user-agent"), 240);
+	const device =
+		cleanLabel(options.device, 80) ||
+		(client === "app" ? "手机 App" : summarizeUserAgent(userAgent) || "浏览器");
+	const forwarded = request.headers.get("x-forwarded-for") ?? "";
+	const ip =
+		cleanLabel(request.headers.get("cf-connecting-ip") || forwarded.split(",")[0], 64) || null;
+
 	// 顺手清理过期会话，避免表无限增长
 	await c.env.DB.prepare("DELETE FROM sessions WHERE expires_at <= ?").bind(now).run();
 	await c.env.DB.prepare(
-		"INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)",
+		"INSERT INTO sessions (token_hash, user_id, expires_at, created_at, client, device, user_agent, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
 	)
-		.bind(tokenHash, userId, now + SESSION_MAX_AGE, now)
+		.bind(tokenHash, userId, now + SESSION_MAX_AGE, now, client, device, userAgent, ip)
 		.run();
 	c.header(
 		"set-cookie",
@@ -166,9 +225,10 @@ export async function accessPolicy(c, next) {
 	}
 	if (isPublicRoute(c.req.method, pathname)) return next();
 
-	const userId = await getSessionUserId(c);
-	if (!userId) return fail(c, 401, "请先登录");
-	c.set("userId", userId);
+	const session = await getSession(c);
+	if (!session) return fail(c, 401, "请先登录");
+	c.set("userId", session.userId);
+	c.set("sessionHash", session.tokenHash);
 	await next();
 }
 
@@ -204,8 +264,8 @@ export async function assetPolicy(c, next) {
 			if (userId) return redirectTo(c, "/");
 			return serveAsset(c, assetPath);
 		}
-		// 首页需要登录，未登录时跳转登录页并带上返回路径
-		if (assetPath === INDEX_PAGE_ASSET && !userId) {
+		// 首页与控制台需要登录，未登录时跳转登录页并带上返回路径
+		if (PROTECTED_PAGES.has(assetPath) && !userId) {
 			return redirectTo(c, `/login?next=${encodeURIComponent(pathname)}`);
 		}
 	}

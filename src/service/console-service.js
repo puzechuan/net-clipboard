@@ -1,0 +1,192 @@
+// 控制台服务：管理员管理注册用户与注册开关，管理员和普通用户管理已登录设备。
+
+import { fail, nowSeconds, readJson } from "../honoApp/http.js";
+import { allowRegistration, setSetting } from "./config-service.js";
+
+const SESSION_ID_LENGTH = 16;
+
+async function currentUser(c) {
+	return c.env.DB.prepare(
+		"SELECT id, username, email, is_admin, disabled FROM users WHERE id = ?",
+	)
+		.bind(c.get("userId"))
+		.first();
+}
+
+async function requireAdmin(c) {
+	const user = await currentUser(c);
+	if (!user || !user.is_admin) return null;
+	return user;
+}
+
+function parseId(value) {
+	const id = Number(value);
+	return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+export function registerConsoleService(api) {
+	// 已登录设备列表：管理员看全部（带用户名），普通用户只看自己的
+	api.get("/console/sessions", async (c) => {
+		const me = await currentUser(c);
+		if (!me) return fail(c, 401, "登录已失效");
+
+		const now = nowSeconds();
+		const currentId = String(c.get("sessionHash") || "").slice(0, SESSION_ID_LENGTH);
+		const base = `
+			SELECT substr(s.token_hash, 1, ${SESSION_ID_LENGTH}) AS id,
+			       s.user_id, u.username, s.client, s.device, s.ip,
+			       s.created_at, s.expires_at
+			FROM sessions s JOIN users u ON u.id = s.user_id
+			WHERE s.expires_at > ?`;
+
+		const statement = me.is_admin
+			? c.env.DB.prepare(`${base} ORDER BY s.created_at DESC`).bind(now)
+			: c.env.DB.prepare(`${base} AND s.user_id = ? ORDER BY s.created_at DESC`).bind(now, me.id);
+		const { results } = await statement.all();
+
+		const sessions = (results || []).map((row) => ({
+			id: row.id,
+			user_id: row.user_id,
+			...(me.is_admin ? { username: row.username } : {}),
+			client: row.client,
+			device: row.device || (row.client === "app" ? "手机 App" : "浏览器"),
+			ip: row.ip ?? null,
+			created_at: row.created_at,
+			expires_at: row.expires_at,
+			current: row.id === currentId,
+		}));
+		return c.json({ sessions });
+	});
+
+	// 移除某个已登录设备（删除对应会话，令其登录态立即失效）
+	api.delete("/console/sessions/:id", async (c) => {
+		const me = await currentUser(c);
+		if (!me) return fail(c, 401, "登录已失效");
+
+		const sessionId = String(c.req.param("id") || "").toLowerCase();
+		if (!/^[0-9a-f]{16}$/.test(sessionId)) return fail(c, 400, "设备标识无效");
+
+		const result = me.is_admin
+			? await c.env.DB.prepare("DELETE FROM sessions WHERE substr(token_hash, 1, ?) = ?")
+					.bind(SESSION_ID_LENGTH, sessionId)
+					.run()
+			: await c.env.DB.prepare(
+					"DELETE FROM sessions WHERE user_id = ? AND substr(token_hash, 1, ?) = ?",
+				)
+					.bind(me.id, SESSION_ID_LENGTH, sessionId)
+					.run();
+		if (!result.meta?.changes) return fail(c, 404, "设备不存在或已退出");
+
+		const current = String(c.get("sessionHash") || "").slice(0, SESSION_ID_LENGTH) === sessionId;
+		return c.json({ ok: true, deleted: result.meta.changes, current });
+	});
+
+	// 管理员：注册用户列表
+	api.get("/console/users", async (c) => {
+		const admin = await requireAdmin(c);
+		if (!admin) return fail(c, 403, "仅管理员可操作");
+
+		const now = nowSeconds();
+		const { results } = await c.env.DB.prepare(
+			`SELECT u.id, u.username, u.email, u.is_admin, u.disabled, u.created_at,
+			        (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND s.expires_at > ?) AS session_count
+			 FROM users u
+			 ORDER BY u.is_admin DESC, u.id ASC`,
+		)
+			.bind(now)
+			.all();
+
+		const users = (results || []).map((row) => ({
+			id: row.id,
+			username: row.username,
+			email: row.email ?? null,
+			is_admin: Boolean(row.is_admin),
+			disabled: Boolean(row.disabled),
+			created_at: row.created_at,
+			session_count: Number(row.session_count) || 0,
+		}));
+		return c.json({ users });
+	});
+
+	// 管理员：禁用 / 启用普通用户（禁用时同时撤销该用户所有登录设备）
+	api.patch("/console/users/:id", async (c) => {
+		const admin = await requireAdmin(c);
+		if (!admin) return fail(c, 403, "仅管理员可操作");
+
+		const id = parseId(c.req.param("id"));
+		if (!id) return fail(c, 400, "用户标识无效");
+		const body = await readJson(c);
+		if (!body || typeof body.disabled !== "boolean") return fail(c, 400, "请求格式错误");
+
+		const target = await c.env.DB.prepare("SELECT id, username, is_admin FROM users WHERE id = ?")
+			.bind(id)
+			.first();
+		if (!target) return fail(c, 404, "用户不存在");
+		if (target.id === admin.id) return fail(c, 400, "不能修改当前登录账号");
+		if (target.is_admin) return fail(c, 400, "不能修改管理员账号");
+
+		if (body.disabled) {
+			await c.env.DB.batch([
+				c.env.DB.prepare("UPDATE users SET disabled = 1 WHERE id = ?").bind(id),
+				c.env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(id),
+			]);
+		} else {
+			await c.env.DB.prepare("UPDATE users SET disabled = 0 WHERE id = ?").bind(id).run();
+		}
+		return c.json({
+			ok: true,
+			user: { id: target.id, username: target.username, disabled: body.disabled },
+		});
+	});
+
+	// 管理员：删除普通用户及其剪贴板、登录设备
+	api.delete("/console/users/:id", async (c) => {
+		const admin = await requireAdmin(c);
+		if (!admin) return fail(c, 403, "仅管理员可操作");
+
+		const id = parseId(c.req.param("id"));
+		if (!id) return fail(c, 400, "用户标识无效");
+
+		const target = await c.env.DB.prepare(
+			"SELECT id, username, email, is_admin FROM users WHERE id = ?",
+		)
+			.bind(id)
+			.first();
+		if (!target) return fail(c, 404, "用户不存在");
+		if (target.id === admin.id) return fail(c, 400, "不能删除当前登录账号");
+		if (target.is_admin) return fail(c, 400, "不能删除管理员账号");
+
+		const statements = [
+			c.env.DB.prepare("DELETE FROM clipboard WHERE user_id = ?").bind(id),
+			c.env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(id),
+			c.env.DB.prepare("DELETE FROM users WHERE id = ?").bind(id),
+		];
+		if (target.email) {
+			statements.push(
+				c.env.DB.prepare("DELETE FROM email_codes WHERE email = ?").bind(target.email),
+			);
+		}
+		await c.env.DB.batch(statements);
+		return c.json({ ok: true, deleted: 1 });
+	});
+
+	// 管理员：读取系统设置
+	api.get("/console/settings", async (c) => {
+		const admin = await requireAdmin(c);
+		if (!admin) return fail(c, 403, "仅管理员可操作");
+		return c.json({ allow_registration: await allowRegistration(c.env) });
+	});
+
+	// 管理员：更新系统设置（目前仅是否允许注册）
+	api.put("/console/settings", async (c) => {
+		const admin = await requireAdmin(c);
+		if (!admin) return fail(c, 403, "仅管理员可操作");
+
+		const body = await readJson(c);
+		if (!body || typeof body.allow_registration !== "boolean") {
+			return fail(c, 400, "请求格式错误");
+		}
+		await setSetting(c.env, "allow_registration", body.allow_registration ? "1" : "0");
+		return c.json({ allow_registration: await allowRegistration(c.env) });
+	});
+}

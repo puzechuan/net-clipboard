@@ -7,6 +7,7 @@ import { registerUserService } from "../service/user-service.js";
 import { registerClipboardService } from "../service/clipboard-service.js";
 import { registerConfigService } from "../service/config-service.js";
 import { registerInitService } from "../service/init-service.js";
+import { registerConsoleService } from "../service/console-service.js";
 import { isInitialized } from "../service/init-state.js";
 
 const api = new Hono();
@@ -24,6 +25,7 @@ api.get("/health", async (c) =>
 );
 registerInitService(api);
 registerUserService(api);
+registerConsoleService(api);
 registerClipboardService(api);
 registerConfigService(api);
 

@@ -163,13 +163,17 @@ describe("公开接口与页面策略", () => {
 
 		const config = await SELF.fetch("http://example.com/api/config");
 		expect(config.status).toBe(200);
-		expect(await config.json()).toEqual({ max_content_length: 100000 });
+		expect(await config.json()).toEqual({ max_content_length: 100000, allow_registration: true });
 	});
 
 	it("未登录访问首页跳转登录页，登录/注册页可匿名访问", async () => {
 		const home = await SELF.fetch("http://example.com/", { redirect: "manual" });
 		expect(home.status).toBe(302);
 		expect(home.headers.get("location")).toBe("http://example.com/login?next=%2F");
+
+		const consolePage = await SELF.fetch("http://example.com/console", { redirect: "manual" });
+		expect(consolePage.status).toBe(302);
+		expect(consolePage.headers.get("location")).toBe("http://example.com/login?next=%2Fconsole");
 
 		const login = await SELF.fetch("http://example.com/login");
 		expect(login.status).toBe(200);
@@ -184,6 +188,10 @@ describe("公开接口与页面策略", () => {
 		expect(script.status).toBe(200);
 		const css = await SELF.fetch("http://example.com/css/styles.css");
 		expect(css.status).toBe(200);
+		const consoleScript = await SELF.fetch("http://example.com/js/console.js");
+		expect(consoleScript.status).toBe(200);
+		const consoleCss = await SELF.fetch("http://example.com/css/console.css");
+		expect(consoleCss.status).toBe(200);
 		const image = await SELF.fetch("http://example.com/img/wallpaper.jpg");
 		expect(image.status).toBe(200);
 		const missing = await SELF.fetch("http://example.com/nope");
@@ -520,5 +528,215 @@ describe("剪贴板接口", () => {
 		expect(
 			(await SELF.fetch("http://example.com/api/clipboard/history?limit=999", { headers: { cookie } })).status,
 		).toBe(400);
+	});
+});
+
+describe("控制台", () => {
+	it("普通用户只能管理自己的已登录设备，无法访问用户管理与设置接口", async () => {
+		const first = await register("console-user");
+		const login = await postJson("/api/login", {
+			username: "console-user",
+			password: "correct-horse-battery",
+		});
+		expect(login.status).toBe(200);
+		const cookie2 = sessionCookie(login);
+
+		const listRes = await SELF.fetch("http://example.com/api/console/sessions", {
+			headers: { cookie: cookie2 },
+		});
+		expect(listRes.status).toBe(200);
+		const { sessions } = await listRes.json();
+		expect(sessions.length).toBe(2);
+		expect(sessions.filter((s) => s.current).length).toBe(1);
+		// 普通用户看不到其他用户信息
+		expect(sessions.every((s) => !("username" in s))).toBe(true);
+
+		// 移除自己的另一台设备后，其 Cookie 立即失效
+		const other = sessions.find((s) => !s.current);
+		const removed = await SELF.fetch(
+			`http://example.com/api/console/sessions/${other.id}`,
+			{ method: "DELETE", headers: { cookie: cookie2 } },
+		);
+		expect(removed.status).toBe(200);
+		expect((await SELF.fetch("http://example.com/api/me", { headers: { cookie: first.cookie } })).status).toBe(401);
+		expect((await SELF.fetch("http://example.com/api/me", { headers: { cookie: cookie2 } })).status).toBe(200);
+
+		// 管理员专属接口一律 403
+		expect(
+			(await SELF.fetch("http://example.com/api/console/users", { headers: { cookie: cookie2 } })).status,
+		).toBe(403);
+		expect(
+			(await SELF.fetch("http://example.com/api/console/settings", { headers: { cookie: cookie2 } })).status,
+		).toBe(403);
+		const put = await SELF.fetch("http://example.com/api/console/settings", {
+			method: "PUT",
+			headers: { "content-type": "application/json", cookie: cookie2 },
+			body: JSON.stringify({ allow_registration: false }),
+		});
+		expect(put.status).toBe(403);
+
+		// 未登录 401
+		expect((await SELF.fetch("http://example.com/api/console/sessions")).status).toBe(401);
+	});
+
+	it("管理员可查看全部设备、管理用户并切换注册开关", async () => {
+		const adminLogin = await postJson("/api/login", {
+			username: "root",
+			password: "root-password-123",
+		});
+		expect(adminLogin.status).toBe(200);
+		const adminCookie = sessionCookie(adminLogin);
+
+		// App 登录携带设备名
+		const target = await register("console-target");
+		const appLogin = await postJson(
+			"/api/login",
+			{ username: "console-target", password: "correct-horse-battery", device: "Pixel 9" },
+			{ "x-client": "app" },
+		);
+		expect(appLogin.status).toBe(200);
+		const { token: appToken } = await appLogin.json();
+		expect(typeof appToken).toBe("string");
+
+		const sessionsRes = await SELF.fetch("http://example.com/api/console/sessions", {
+			headers: { cookie: adminCookie },
+		});
+		expect(sessionsRes.status).toBe(200);
+		const { sessions } = await sessionsRes.json();
+		const appSession = sessions.find((s) => s.client === "app" && s.device === "Pixel 9");
+		expect(appSession).toBeTruthy();
+		expect(appSession.username).toBe("console-target");
+		expect(new Set(sessions.map((s) => s.username)).size).toBeGreaterThan(1);
+
+		// 普通用户不能移除他人的会话
+		const adminSession = sessions.find((s) => s.username === "root" && s.current);
+		expect(adminSession).toBeTruthy();
+		const cross = await SELF.fetch(`http://example.com/api/console/sessions/${adminSession.id}`, {
+			method: "DELETE",
+			headers: { authorization: `Bearer ${appToken}` },
+		});
+		expect(cross.status).toBe(404);
+
+		// 控制台页面与资源
+		const consolePage = await SELF.fetch("http://example.com/console", {
+			headers: { cookie: adminCookie },
+		});
+		expect(consolePage.status).toBe(200);
+		expect(await consolePage.text()).toContain("控制台");
+
+		// 用户列表
+		const usersRes = await SELF.fetch("http://example.com/api/console/users", {
+			headers: { cookie: adminCookie },
+		});
+		expect(usersRes.status).toBe(200);
+		const { users } = await usersRes.json();
+		const targetRow = users.find((u) => u.username === "console-target");
+		expect(targetRow).toMatchObject({ is_admin: false, disabled: false });
+		expect(targetRow.session_count).toBeGreaterThanOrEqual(2);
+
+		// 禁用：全部会话失效且无法登录
+		const disable = await SELF.fetch(`http://example.com/api/console/users/${targetRow.id}`, {
+			method: "PATCH",
+			headers: { "content-type": "application/json", cookie: adminCookie },
+			body: JSON.stringify({ disabled: true }),
+		});
+		expect(disable.status).toBe(200);
+		expect(
+			(await SELF.fetch("http://example.com/api/me", { headers: { authorization: `Bearer ${appToken}` } })).status,
+		).toBe(401);
+		expect((await SELF.fetch("http://example.com/api/me", { headers: { cookie: target.cookie } })).status).toBe(401);
+		const disabledLogin = await postJson("/api/login", {
+			username: "console-target",
+			password: "correct-horse-battery",
+		});
+		expect(disabledLogin.status).toBe(403);
+		expect((await disabledLogin.json()).error).toBe("账号已被禁用，请联系管理员");
+
+		// 启用后可重新登录
+		const enable = await SELF.fetch(`http://example.com/api/console/users/${targetRow.id}`, {
+			method: "PATCH",
+			headers: { "content-type": "application/json", cookie: adminCookie },
+			body: JSON.stringify({ disabled: false }),
+		});
+		expect(enable.status).toBe(200);
+		expect(
+			(
+				await postJson("/api/login", {
+					username: "console-target",
+					password: "correct-horse-battery",
+				})
+			).status,
+		).toBe(200);
+
+		// 注册开关
+		const off = await SELF.fetch("http://example.com/api/console/settings", {
+			method: "PUT",
+			headers: { "content-type": "application/json", cookie: adminCookie },
+			body: JSON.stringify({ allow_registration: false }),
+		});
+		expect(off.status).toBe(200);
+		expect((await off.json()).allow_registration).toBe(false);
+		expect(
+			(await (await SELF.fetch("http://example.com/api/config")).json()).allow_registration,
+		).toBe(false);
+		expect(
+			(await postJson("/api/email-code", { email: "blocked@example.com", purpose: "register" })).status,
+		).toBe(403);
+		const blockedCode = await issueCode("blocked@example.com");
+		const blockedRegister = await postJson("/api/register", {
+			username: "blocked",
+			email: "blocked@example.com",
+			code: blockedCode,
+			password: "another-password",
+		});
+		expect(blockedRegister.status).toBe(403);
+		// 已有用户登录不受影响
+		expect(
+			(
+				await postJson("/api/login", {
+					username: "console-target",
+					password: "correct-horse-battery",
+				})
+			).status,
+		).toBe(200);
+		const on = await SELF.fetch("http://example.com/api/console/settings", {
+			method: "PUT",
+			headers: { "content-type": "application/json", cookie: adminCookie },
+			body: JSON.stringify({ allow_registration: true }),
+		});
+		expect((await on.json()).allow_registration).toBe(true);
+
+		// 管理员不能修改/删除自己
+		const adminRow = users.find((u) => u.username === "root");
+		const selfPatch = await SELF.fetch(`http://example.com/api/console/users/${adminRow.id}`, {
+			method: "PATCH",
+			headers: { "content-type": "application/json", cookie: adminCookie },
+			body: JSON.stringify({ disabled: true }),
+		});
+		expect(selfPatch.status).toBe(400);
+		const selfDelete = await SELF.fetch(`http://example.com/api/console/users/${adminRow.id}`, {
+			method: "DELETE",
+			headers: { cookie: adminCookie },
+		});
+		expect(selfDelete.status).toBe(400);
+
+		// 删除用户：账号与设备一并清理
+		const del = await SELF.fetch(`http://example.com/api/console/users/${targetRow.id}`, {
+			method: "DELETE",
+			headers: { cookie: adminCookie },
+		});
+		expect(del.status).toBe(200);
+		expect(
+			(
+				await postJson("/api/login", {
+					username: "console-target",
+					password: "correct-horse-battery",
+				})
+			).status,
+		).toBe(401);
+		const afterUsers = (
+			await (await SELF.fetch("http://example.com/api/console/users", { headers: { cookie: adminCookie } })).json()
+		).users;
+		expect(afterUsers.some((u) => u.username === "console-target")).toBe(false);
 	});
 });

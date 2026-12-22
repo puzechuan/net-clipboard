@@ -94,13 +94,24 @@ function request(path, options) {
 }
 
 export function login(username, password) {
-	return request("/api/login", { method: "POST", data: { username: username, password: password } });
+	const settings = getSettings();
+	return request("/api/login", {
+		method: "POST",
+		data: { username: username, password: password, device: settings.device || "Android 设备" },
+	});
 }
 
 export function register(username, email, code, password) {
+	const settings = getSettings();
 	return request("/api/register", {
 		method: "POST",
-		data: { username: username, email: email, code: code, password: password },
+		data: {
+			username: username,
+			email: email,
+			code: code,
+			password: password,
+			device: settings.device || "Android 设备",
+		},
 	});
 }
 

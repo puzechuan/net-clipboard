@@ -1,7 +1,20 @@
 import { getMe, login } from "../api/user-api.js";
+import { getConfig } from "../api/config-api.js";
 import { nextTarget, showNotice, toast } from "./auth-common.js";
 
 const $ = (selector) => document.querySelector(selector);
+
+// 管理后台关闭注册时隐藏注册入口
+getConfig()
+	.then((config) => {
+		if (config && config.allow_registration === false) {
+			const alt = $("#authAlt");
+			if (alt) alt.classList.add("hidden");
+		}
+	})
+	.catch(() => {
+		/* 取不到配置时不处理 */
+	});
 
 // 把 next 参数带到注册入口，注册完成后能回到原页面
 const next = new URLSearchParams(location.search).get("next");
