@@ -13,13 +13,13 @@
 		<view class="card">
 			<text class="label">设备名称</text>
 			<view class="device-row">
-				<view class="save-btn" @click="save"><text class="save-btn-text">保存</text></view>
 				<input
 					class="input device-input"
 					v-model="form.device"
 					placeholder="例如：我的安卓手机"
 					placeholder-class="placeholder"
 				/>
+				<view class="save-btn" @click="save"><text class="save-btn-text">保存</text></view>
 			</view>
 			<text class="hint">会显示在网页端历史记录中</text>
 		</view>
@@ -170,7 +170,7 @@
 		background-color: #111111;
 		border-radius: 12px;
 		padding: 10px 16px;
-		margin-right: 10px;
+		margin-left: 10px;
 		flex-direction: row;
 		align-items: center;
 		justify-content: center;
