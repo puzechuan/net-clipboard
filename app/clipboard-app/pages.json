@@ -49,6 +49,32 @@
 			"style": {
 				"navigationBarTitleText": "注册"
 			}
+		},
+		{
+			"path": "pages/profile/profile",
+			"style": {
+				"navigationBarTitleText": "修改用户名"
+			}
+		},
+		{
+			"path": "pages/devices/devices",
+			"style": {
+				"navigationBarTitleText": "设备管理",
+				// #ifdef APP
+				"disableScroll": true
+				// #endif
+				// #ifdef H5
+				"enablePullDownRefresh": true,
+				"backgroundTextStyle": "dark",
+				"h5": {
+					"pullToRefresh": {
+						"support": true,
+						"type": "circle",
+						"color": "#111111"
+					}
+				}
+				// #endif
+			}
 		}
 	],
 	"globalStyle": {

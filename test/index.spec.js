@@ -447,6 +447,30 @@ describe("用户注册与登录", () => {
 		expect((await postJson("/api/login", { username: "erin", password: "correct-horse-battery" })).status).toBe(401);
 		expect((await postJson("/api/login", { username: "erin", password: "new-password-123" })).status).toBe(200);
 	});
+
+	it("修改用户名：校验格式与重名，改名后会话保持、旧用户名失效", async () => {
+		const { cookie } = await register("judy");
+
+		expect((await postJson("/api/me/username", { username: "ab" }, { cookie })).status).toBe(400);
+		expect((await postJson("/api/me/username", { username: "bad name!" }, { cookie })).status).toBe(400);
+		expect((await postJson("/api/me/username", { username: "judy-2" })).status).toBe(401);
+		expect((await postJson("/api/me/username", { username: "root" }, { cookie })).status).toBe(409);
+
+		const ok = await postJson("/api/me/username", { username: "judy-2" }, { cookie });
+		expect(ok.status).toBe(200);
+		expect((await ok.json()).user.username).toBe("judy-2");
+
+		// 会话按 user_id 关联，改名后当前设备不掉线
+		const me = await SELF.fetch("http://example.com/api/me", { headers: { cookie } });
+		expect(me.status).toBe(200);
+		expect((await me.json()).user.username).toBe("judy-2");
+
+		expect((await postJson("/api/login", { username: "judy", password: "correct-horse-battery" })).status).toBe(401);
+		expect((await postJson("/api/login", { username: "judy-2", password: "correct-horse-battery" })).status).toBe(200);
+
+		// 改为当前用户名视为幂等成功
+		expect((await postJson("/api/me/username", { username: "judy-2" }, { cookie })).status).toBe(200);
+	});
 });
 
 describe("剪贴板接口", () => {

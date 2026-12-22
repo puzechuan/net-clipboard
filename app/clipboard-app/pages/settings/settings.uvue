@@ -1,32 +1,47 @@
 <template>
 	<view class="page">
-		<view class="card">
-			<view class="account-row">
-				<text class="account-label">当前账号</text>
-				<text class="account-value">{{ username || "未登录" }}</text>
+		<view class="card user-card" @click="goProfile">
+			<view class="user-row">
+				<view class="user-info">
+					<text class="user-name">{{ username || "未登录" }}</text>
+					<text class="user-sub">{{ email || "点击修改用户名" }}</text>
+				</view>
+				<text class="arrow">›</text>
 			</view>
+		</view>
 
-			<view class="field">
-				<text class="label">设备名称（可选）</text>
+		<view class="card">
+			<text class="label">设备名称</text>
+			<view class="device-row">
+				<view class="save-btn" @click="save"><text class="save-btn-text">保存</text></view>
 				<input
-					class="input"
+					class="input device-input"
 					v-model="form.device"
 					placeholder="例如：我的安卓手机"
 					placeholder-class="placeholder"
 				/>
-				<text class="hint">会显示在网页端历史记录中</text>
 			</view>
-
-			<button class="btn primary block" @click="save"><text class="btn-text primary-text">保存设置</text></button>
-			<button class="btn block" @click="goServer"><text class="btn-text">设置服务器</text></button>
-			<button class="btn block" @click="testConnection"><text class="btn-text">测试连接</text></button>
-			<button v-if="loggedIn" class="btn block" @click="doLogout"><text class="btn-text">退出登录</text></button>
-			<button v-if="!loggedIn" class="btn block" @click="goLogin"><text class="btn-text">去登录</text></button>
+			<text class="hint">会显示在网页端历史记录中</text>
 		</view>
+
+		<view class="card menu-card">
+			<view class="menu-row" @click="goDevices">
+				<text class="menu-text">设备管理</text>
+				<text class="arrow">›</text>
+			</view>
+			<view class="menu-divider"></view>
+			<view class="menu-row" @click="goServer">
+				<text class="menu-text">设置服务器</text>
+				<text class="arrow">›</text>
+			</view>
+		</view>
+
+		<button v-if="loggedIn" class="btn block" @click="doLogout"><text class="btn-text">退出登录</text></button>
+		<button v-else class="btn primary block" @click="goLogin"><text class="btn-text primary-text">去登录</text></button>
 
 		<view class="card about">
 			<text class="label">说明</text>
-			<text class="hint">账号登录状态与设备名称仅保存在本机；服务器地址可点击「设置服务器」按钮修改。退出登录会清除本机登录状态，再次同步需要重新登录。</text>
+			<text class="hint">登录状态与设备名称仅保存在本机。设备管理可查看并移除当前账号的已登录设备；退出登录会清除本机登录状态，再次同步需要重新登录。</text>
 		</view>
 	</view>
 </template>
@@ -42,55 +57,52 @@
 	} from "../../common/api.js";
 
 	const form = ref({ device: "" });
-	const server = ref("");
 	const username = ref("");
+	const email = ref("");
 	const loggedIn = ref(false);
 
-	onShow(() => {
+	onShow(async () => {
 		const settings = getSettings();
-		server.value = settings.server;
 		form.value = { device: settings.device };
 		username.value = settings.username;
 		loggedIn.value = isLoggedIn();
+		if (!loggedIn.value) return;
+		const res = await getMe();
+		if (res.ok && res.data && res.data.user) {
+			username.value = res.data.user.username;
+			email.value = res.data.user.email || "";
+			updateSettings({ username: username.value });
+		} else if (res.unauthorized) {
+			loggedIn.value = false;
+			username.value = "";
+			email.value = "";
+		}
 	});
+
+	function goProfile() {
+		if (!isLoggedIn()) {
+			goLogin();
+			return;
+		}
+		uni.navigateTo({ url: "/pages/profile/profile" });
+	}
+
+	function goDevices() {
+		if (!isLoggedIn()) {
+			goLogin();
+			return;
+		}
+		uni.navigateTo({ url: "/pages/devices/devices" });
+	}
 
 	function goServer() {
 		uni.navigateTo({ url: "/pages/server/server" });
 	}
 
-	function persist() {
+	function save() {
 		const saved = updateSettings({ device: String(form.value.device || "").trim() });
 		form.value = { device: saved.device };
-		return saved;
-	}
-
-	function save() {
-		if (!persist()) return;
 		uni.showToast({ title: "已保存", icon: "success" });
-	}
-
-	async function testConnection() {
-		if (!persist()) return;
-		if (!server.value) {
-			uni.showToast({ title: "请先设置服务器地址", icon: "none" });
-			return;
-		}
-		if (!isLoggedIn()) {
-			uni.showToast({ title: "请先登录账号", icon: "none" });
-			return;
-		}
-		const res = await getMe();
-		if (res.ok && res.data && res.data.user) {
-			loggedIn.value = true;
-			username.value = res.data.user.username;
-			uni.showToast({ title: "连接成功", icon: "success" });
-		} else if (res.unauthorized) {
-			loggedIn.value = false;
-			username.value = "";
-			uni.showToast({ title: "登录已失效，请重新登录", icon: "none" });
-		} else {
-			uni.showToast({ title: res.error || "连接失败", icon: "none" });
-		}
 	}
 
 	async function doLogout() {
@@ -98,6 +110,7 @@
 		clearSession();
 		loggedIn.value = false;
 		username.value = "";
+		email.value = "";
 		uni.reLaunch({ url: "/pages/login/login" });
 	}
 
@@ -117,33 +130,57 @@
 		padding: 16px;
 		margin-bottom: 14px;
 	}
-	.account-row {
+	.user-card {
+		padding: 16px;
+	}
+	.user-row {
 		flex-direction: row;
-		justify-content: space-between;
 		align-items: center;
-		padding-bottom: 12px;
-		margin-bottom: 14px;
-		border-bottom: 1px solid #e3e3e3;
+		justify-content: space-between;
 	}
-	.account-label {
-		font-size: 13px;
+	.user-info {
+		flex: 1;
+	}
+	.user-name {
+		font-size: 16px;
+		font-weight: 600;
+		color: #0b0b0b;
+	}
+	.user-sub {
+		font-size: 12px;
 		color: #757575;
+		margin-top: 4px;
 	}
-	.account-value {
+	.arrow {
+		font-size: 20px;
+		color: #a3a3a3;
+		margin-left: 8px;
+	}
+	.label {
+		font-size: 13px;
+		font-weight: 600;
+		color: #0b0b0b;
+		margin-bottom: 6px;
+	}
+	.device-row {
+		flex-direction: row;
+		align-items: center;
+	}
+	.save-btn {
+		background-color: #111111;
+		border-radius: 12px;
+		padding: 10px 16px;
+		margin-right: 10px;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+	}
+	.save-btn-text {
+		color: #ffffff;
 		font-size: 14px;
 		font-weight: 600;
 	}
-	.field {
-		margin-bottom: 14px;
-	}
-	.label {
-		display: block;
-		font-size: 13px;
-		font-weight: 600;
-		margin-bottom: 6px;
-	}
 	.input {
-		width: 100%;
 		box-sizing: border-box;
 		background-color: #fafafa;
 		border: 1px solid #e3e3e3;
@@ -151,8 +188,11 @@
 		padding: 10px 12px;
 		font-size: 14px;
 	}
+	.device-input {
+		flex: 1;
+		width: 0;
+	}
 	.hint {
-		display: block;
 		font-size: 11px;
 		color: #757575;
 		margin-top: 5px;
@@ -160,6 +200,23 @@
 	}
 	.placeholder {
 		color: #a3a3a3;
+	}
+	.menu-card {
+		padding: 0 16px;
+	}
+	.menu-row {
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		padding: 14px 0;
+	}
+	.menu-text {
+		font-size: 14px;
+		color: #0b0b0b;
+	}
+	.menu-divider {
+		height: 1px;
+		background-color: #e3e3e3;
 	}
 	.btn {
 		box-sizing: border-box;
@@ -174,7 +231,7 @@
 		border: 1px solid #e3e3e3;
 		background-color: #ffffff;
 		color: #0b0b0b;
-		margin-top: 8px;
+		margin-bottom: 14px;
 	}
 	.btn.primary {
 		background-color: #111111;

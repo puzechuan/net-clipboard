@@ -1,0 +1,134 @@
+<template>
+	<view class="page">
+		<view class="card">
+			<text class="label">当前用户名</text>
+			<text class="current-name">{{ username || "-" }}</text>
+			<text v-if="email" class="hint">绑定邮箱：{{ email }}</text>
+		</view>
+
+		<view class="card">
+			<text class="label">新用户名</text>
+			<input
+				class="input"
+				v-model="newName"
+				placeholder="3-32 位字母、数字、下划线或短横线"
+				placeholder-class="placeholder"
+			/>
+			<text class="hint">修改后用新用户名登录；已登录的设备不受影响。</text>
+			<view class="submit-btn" @click="submit">
+				<text class="submit-btn-text">{{ saving ? "保存中…" : "保存修改" }}</text>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script setup>
+	import { getSettings, updateSettings, isLoggedIn, getMe, updateUsername } from "../../common/api.js";
+
+	const username = ref("");
+	const email = ref("");
+	const newName = ref("");
+	const saving = ref(false);
+
+	onShow(async () => {
+		if (!isLoggedIn()) {
+			uni.reLaunch({ url: "/pages/login/login" });
+			return;
+		}
+		const settings = getSettings();
+		username.value = settings.username;
+		const res = await getMe();
+		if (res.ok && res.data && res.data.user) {
+			username.value = res.data.user.username;
+			email.value = res.data.user.email || "";
+			updateSettings({ username: username.value });
+		} else if (res.unauthorized) {
+			uni.reLaunch({ url: "/pages/login/login" });
+		}
+	});
+
+	async function submit() {
+		if (saving.value) return;
+		const name = String(newName.value || "").trim();
+		if (!/^[A-Za-z0-9_-]{3,32}$/.test(name)) {
+			uni.showToast({ title: "用户名需为 3-32 位字母、数字、下划线或短横线", icon: "none" });
+			return;
+		}
+		if (name === username.value) {
+			uni.showToast({ title: "与当前用户名相同", icon: "none" });
+			return;
+		}
+		saving.value = true;
+		const res = await updateUsername(name);
+		saving.value = false;
+		if (res.ok && res.data && res.data.user) {
+			username.value = res.data.user.username;
+			updateSettings({ username: username.value });
+			uni.showToast({ title: "修改成功", icon: "success" });
+			setTimeout(() => {
+				uni.navigateBack();
+			}, 800);
+		} else if (res.unauthorized) {
+			uni.reLaunch({ url: "/pages/login/login" });
+		} else {
+			uni.showToast({ title: res.error || "修改失败", icon: "none" });
+		}
+	}
+</script>
+
+<style>
+	.page {
+		padding: 14px;
+	}
+	.card {
+		background-color: #ffffff;
+		border: 1px solid #e3e3e3;
+		border-radius: 18px;
+		padding: 16px;
+		margin-bottom: 14px;
+	}
+	.label {
+		font-size: 13px;
+		font-weight: 600;
+		color: #0b0b0b;
+		margin-bottom: 6px;
+	}
+	.current-name {
+		font-size: 18px;
+		font-weight: 600;
+		color: #0b0b0b;
+	}
+	.input {
+		width: 100%;
+		box-sizing: border-box;
+		background-color: #fafafa;
+		border: 1px solid #e3e3e3;
+		border-radius: 12px;
+		padding: 10px 12px;
+		font-size: 14px;
+	}
+	.hint {
+		font-size: 11px;
+		color: #757575;
+		margin-top: 5px;
+		line-height: 1.5;
+	}
+	.placeholder {
+		color: #a3a3a3;
+	}
+	.submit-btn {
+		background-color: #111111;
+		border-radius: 12px;
+		height: 42px;
+		margin-top: 12px;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+	}
+	.submit-btn-text {
+		color: #ffffff;
+		font-size: 14px;
+		font-weight: 600;
+		text-align: center;
+	}
+</style>

@@ -181,4 +181,39 @@ export function registerUserService(api) {
 			.run();
 		return c.json({ ok: true });
 	});
+
+	// 修改用户名（会话按 user_id 关联，改名不影响已登录设备）
+	api.post("/me/username", async (c) => {
+		const userId = c.get("userId");
+		const body = await readJson(c);
+		if (!body) return fail(c, 400, "请求格式错误");
+		const username = String(body.username ?? "").trim();
+		if (!validUsername(username)) {
+			return fail(c, 400, "用户名需为 3-32 位字母、数字、下划线或短横线");
+		}
+
+		const taken = await c.env.DB.prepare("SELECT id FROM users WHERE username = ? AND id != ?")
+			.bind(username, userId)
+			.first();
+		if (taken) return fail(c, 409, "用户名已存在");
+
+		try {
+			await c.env.DB.prepare("UPDATE users SET username = ? WHERE id = ?")
+				.bind(username, userId)
+				.run();
+		} catch {
+			return fail(c, 409, "用户名已存在");
+		}
+
+		const user = await c.env.DB.prepare(
+			"SELECT id, username, email, created_at, is_admin FROM users WHERE id = ?",
+		)
+			.bind(userId)
+			.first();
+		if (!user) {
+			await signOut(c);
+			return fail(c, 401, "登录已失效");
+		}
+		return c.json({ user: publicUser(user) });
+	});
 }

@@ -1,0 +1,237 @@
+<template>
+	<view class="page" :style="{ height: pageHeight + 'px' }">
+		<scroll-view class="list-scroll" :style="{ height: scrollHeight + 'px' }" direction="vertical"
+		 :refresher-enabled="true" :refresher-triggered="refreshing" refresher-default-style="black"
+		 @refresherrefresh="onRefresh">
+			<view v-if="items.length === 0 && !loading" class="empty"><text class="empty-text">暂无已登录设备，下拉可刷新</text></view>
+
+			<view v-for="s in items" :key="s.id" class="card">
+				<view class="device-head">
+					<text class="device-name">{{ s.device }}</text>
+					<text v-if="s.current" class="current-tag">当前设备</text>
+				</view>
+				<text class="device-meta">{{ s.client === "app" ? "手机 App" : "网页端" }} · 登录于 {{ formatTime(s.created_at) }}</text>
+				<view v-if="!s.current" class="device-actions">
+					<view class="remove-btn" @click="removeDevice(s)"><text class="remove-btn-text">移除</text></view>
+				</view>
+			</view>
+
+			<view v-if="items.length < total" class="more-btn" @click="load(false)">
+				<text class="more-btn-text">{{ loading ? "加载中…" : "加载更多" }}</text>
+			</view>
+		</scroll-view>
+
+		<view class="danger-btn" @click="removeOthers">
+			<text class="danger-btn-text">移除其他全部设备</text>
+		</view>
+	</view>
+</template>
+
+<script setup>
+	import { isLoggedIn, getSessions, deleteSession, deleteOtherSessions } from "../../common/api.js";
+
+	const items = ref([]);
+	const total = ref(0);
+	const page = ref(1);
+	const loading = ref(false);
+	const refreshing = ref(false);
+	const pageHeight = ref(600);
+	const scrollHeight = ref(400);
+
+	function updateLayout() {
+		const info = uni.getWindowInfo();
+		const h = info.windowHeight || 600;
+		pageHeight.value = h;
+		// 页面上下 padding 14*2=28；底部按钮高 42；按钮上间距 10
+		scrollHeight.value = Math.max(120, h - 28 - 42 - 10);
+	}
+
+	function goLogin() {
+		uni.reLaunch({ url: "/pages/login/login" });
+	}
+
+	function formatTime(seconds) {
+		const d = new Date(Number(seconds) * 1000);
+		const pad = (n) => (n < 10 ? "0" + n : "" + n);
+		return (d.getMonth() + 1) + "-" + pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+	}
+
+	async function load(reset) {
+		if (loading.value) return;
+		loading.value = true;
+		const p = reset ? 1 : page.value + 1;
+		const res = await getSessions(p, 50);
+		loading.value = false;
+		if (res.ok && res.data) {
+			items.value = reset ? res.data.sessions : items.value.concat(res.data.sessions);
+			page.value = p;
+			total.value = res.data.total;
+		} else if (res.unauthorized) {
+			goLogin();
+		} else {
+			uni.showToast({ title: res.error || "加载失败", icon: "none" });
+		}
+	}
+
+	async function onRefresh() {
+		refreshing.value = true;
+		try {
+			await load(true);
+		} finally {
+			refreshing.value = false;
+		}
+	}
+
+	// #ifdef H5
+	onPullDownRefresh(async () => {
+		try {
+			await load(true);
+		} finally {
+			uni.stopPullDownRefresh();
+		}
+	});
+	// #endif
+
+	function removeDevice(s) {
+		uni.showModal({
+			title: "移除设备",
+			content: "确定移除「" + s.device + "」吗？该设备的登录状态会立即失效。",
+			success: async (r) => {
+				if (!r.confirm) return;
+				const res = await deleteSession(s.id);
+				if (res.ok) {
+					if (res.data && res.data.current) {
+						goLogin();
+						return;
+					}
+					uni.showToast({ title: "已移除", icon: "success" });
+					load(true);
+				} else if (res.unauthorized) {
+					goLogin();
+				} else {
+					uni.showToast({ title: res.error || "移除失败", icon: "none" });
+				}
+			},
+		});
+	}
+
+	function removeOthers() {
+		uni.showModal({
+			title: "移除其他设备",
+			content: "确定移除除本机外的全部已登录设备吗？它们的登录状态会立即失效。",
+			success: async (r) => {
+				if (!r.confirm) return;
+				const res = await deleteOtherSessions();
+				if (res.ok) {
+					uni.showToast({ title: "已移除 " + (res.data ? res.data.deleted : 0) + " 台设备", icon: "success" });
+					load(true);
+				} else if (res.unauthorized) {
+					goLogin();
+				} else {
+					uni.showToast({ title: res.error || "移除失败", icon: "none" });
+				}
+			},
+		});
+	}
+
+	onShow(() => {
+		updateLayout();
+		if (!isLoggedIn()) {
+			goLogin();
+			return;
+		}
+		load(true);
+	});
+</script>
+
+<style>
+	.page {
+		box-sizing: border-box;
+		padding: 14px;
+		flex-direction: column;
+	}
+	.list-scroll {
+		width: 100%;
+	}
+	.card {
+		background-color: #ffffff;
+		border: 1px solid #e3e3e3;
+		border-radius: 18px;
+		padding: 14px;
+		margin-bottom: 12px;
+	}
+	.device-head {
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		margin-bottom: 6px;
+	}
+	.device-name {
+		font-size: 15px;
+		font-weight: 600;
+		color: #0b0b0b;
+	}
+	.current-tag {
+		font-size: 11px;
+		color: #16a34a;
+	}
+	.device-meta {
+		font-size: 11px;
+		color: #757575;
+	}
+	.device-actions {
+		flex-direction: row;
+		justify-content: flex-end;
+		margin-top: 10px;
+	}
+	.remove-btn {
+		border: 1px solid #e3e3e3;
+		border-radius: 10px;
+		padding: 5px 14px;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+	}
+	.remove-btn-text {
+		font-size: 12px;
+		color: #0b0b0b;
+	}
+	.more-btn {
+		border: 1px solid #e3e3e3;
+		border-radius: 12px;
+		background-color: #ffffff;
+		padding: 8px 0;
+		margin-bottom: 12px;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+	}
+	.more-btn-text {
+		font-size: 13px;
+		color: #0b0b0b;
+		text-align: center;
+	}
+	.danger-btn {
+		background-color: #dd3333;
+		border-radius: 12px;
+		height: 42px;
+		margin-top: 10px;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+	}
+	.danger-btn-text {
+		color: #ffffff;
+		font-size: 14px;
+		font-weight: 600;
+		text-align: center;
+	}
+	.empty {
+		align-items: center;
+		padding: 40px 12px;
+	}
+	.empty-text {
+		font-size: 13px;
+		color: #757575;
+	}
+</style>

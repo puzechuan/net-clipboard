@@ -130,6 +130,28 @@ export function getMe() {
 	return request("/api/me");
 }
 
+// 修改用户名（会话按 user_id 关联，改名后当前设备不掉线）
+export function updateUsername(username) {
+	return request("/api/me/username", { method: "POST", data: { username: username } });
+}
+
+// 当前账号的已登录设备（分页）；current 标记当前设备
+export function getSessions(page, pageSize) {
+	const p = page || 1;
+	const size = pageSize || 50;
+	return request("/api/console/sessions?page=" + p + "&page_size=" + size);
+}
+
+// 移除某个已登录设备（id 为会话标识前 16 位）
+export function deleteSession(id) {
+	return request("/api/console/sessions/" + id, { method: "DELETE" });
+}
+
+// 移除当前账号除本机外的全部已登录设备
+export function deleteOtherSessions() {
+	return request("/api/console/sessions", { method: "DELETE" });
+}
+
 export function getConfig() {
 	return request("/api/config");
 }
