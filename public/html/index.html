@@ -30,36 +30,94 @@
 			<div class="account" id="account"></div>
 		</header>
 
-		<main class="container">
-			<div class="grid">
-				<aside class="card device-sidebar">
-					<div class="card-title">
-						<h2>已登录设备</h2>
-						<button id="refreshDevicesBtn" type="button" class="btn small" data-action="refresh-devices">刷新</button>
+		<main class="workspace">
+			<!-- 左栏：条目列表（计数 + 刷新 + 新建 / 设备筛选 / 列表 / 自动刷新与清空） -->
+			<aside class="pane side-pane">
+				<div class="side-head">
+					<span class="side-count" id="totalCount">共 0 条</span>
+					<div class="side-head-actions">
+						<button id="refreshBtn" type="button" class="icon-btn" data-action="refresh" title="刷新" aria-label="刷新">
+							<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+								<path d="M21 12a9 9 0 1 1-2.64-6.36" />
+								<path d="M21 3v6h-6" />
+							</svg>
+						</button>
+						<button id="newBtn" type="button" class="pill-btn" data-action="new">
+							<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" focusable="false">
+								<path d="M12 5v14M5 12h14" />
+							</svg>
+							新建
+						</button>
 					</div>
-					<div class="device-list" id="deviceList"><div class="empty">加载中…</div></div>
-					<p class="hint">点击设备查看对应的剪贴板；同一账号在不同设备登录后会共用数据。</p>
-				</aside>
+				</div>
 
-				<section class="card history-card">
-					<div class="card-title">
-						<h2 id="historyTitle">剪贴板</h2>
-						<div class="toolbar">
-							<label class="toggle">
-								<input type="checkbox" id="autoRefresh" checked />
-								<span>自动刷新</span>
-							</label>
-							<button id="refreshBtn" type="button" class="btn small" data-action="refresh">刷新</button>
-							<button id="clearBtn" type="button" class="btn small danger" data-action="clear">清空</button>
-						</div>
+				<div class="side-filter">
+					<select id="deviceFilter" aria-label="按设备筛选"></select>
+				</div>
+
+				<div class="entry-list" id="entryList"></div>
+
+				<div class="side-foot">
+					<label class="toggle">
+						<input type="checkbox" id="autoRefresh" checked />
+						<span>自动刷新</span>
+					</label>
+					<button id="clearBtn" type="button" class="text-btn danger-text" data-action="clear">清空</button>
+				</div>
+			</aside>
+
+			<!-- 右栏：详情（标题栏 / 正文 + 字数徽标 / 底部操作栏） -->
+			<section class="pane detail-pane">
+				<div class="detail-head">
+					<h2 id="detailTitle">剪贴板</h2>
+					<p class="detail-meta" id="detailMeta"></p>
+				</div>
+
+				<div class="detail-body">
+					<pre class="detail-content hidden" id="detailContent"></pre>
+					<textarea class="compose-input hidden" id="composeInput" placeholder="输入或粘贴要同步的内容…" spellcheck="false"></textarea>
+					<div class="empty hidden" id="detailEmpty">暂无剪贴板内容</div>
+					<span class="count-pill hidden" id="countPill">0 字</span>
+				</div>
+
+				<div class="detail-foot">
+					<div class="foot-left">
+						<button id="exportBtn" type="button" class="text-btn hidden" data-action="export">
+							<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+								<path d="M12 3v12" />
+								<path d="m7 10 5 5 5-5" />
+								<path d="M4 19h16" />
+							</svg>
+							导出
+						</button>
+						<span class="foot-hint hidden" id="composeHint">保存后将同步到所有登录设备</span>
 					</div>
-
-					<div class="history-list" id="historyList"></div>
-					<button id="loadMoreBtn" type="button" class="btn load-more hidden" data-action="load-more">加载更多</button>
-				</section>
-			</div>
-
-			<p class="fine-print">设备列表来自当前账号的已登录设备，选择设备后只显示该设备推送的剪贴板记录。</p>
+					<div class="foot-right">
+						<button id="deleteBtn" type="button" class="text-btn danger-text hidden" data-action="delete-item">
+							<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+								<path d="M4 7h16" />
+								<path d="M9 7V4h6v3" />
+								<path d="M6 7l1 13h10l1-13" />
+							</svg>
+							删除
+						</button>
+						<button id="cancelBtn" type="button" class="text-btn hidden" data-action="cancel-compose">取消</button>
+						<button id="copyBtn" type="button" class="pill-btn hidden" data-action="copy-item">
+							<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+								<rect x="9" y="9" width="12" height="12" rx="2.5" />
+								<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+							</svg>
+							复制
+						</button>
+						<button id="saveBtn" type="button" class="pill-btn hidden" data-action="save-compose">
+							<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+								<path d="m4 12.5 5 5L20 6.5" />
+							</svg>
+							保存
+						</button>
+					</div>
+				</div>
+			</section>
 		</main>
 
 		<div id="toast" class="toast hidden" role="status"></div>
