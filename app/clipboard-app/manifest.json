@@ -2,7 +2,7 @@
 	"name": "ZETAI剪切板",
 	"appid": "__UNI__851DFD2",
 	"description": "",
-	"versionName": "1.0.0",
+	"versionName": "1.0.1",
 	"versionCode": "100",
 	"uni-app-x": {
 		"vapor": true,
@@ -55,9 +55,8 @@
 				"default": {}
 			},
 			"abiFilters": [
-				"armeabi-v7a",
 				"arm64-v8a",
-				"x86_64"
+				"armeabi-v7a"
 			]
 		}
 	},
