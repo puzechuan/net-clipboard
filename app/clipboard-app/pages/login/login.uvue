@@ -7,7 +7,6 @@
 				</view>
 				<view class="brand-text">
 					<text class="brand-title">剪贴板同步</text>
-					<text class="brand-sub">手机复制，这里粘贴</text>
 				</view>
 			</view>
 			<view class="server-status" :class="serverOnline ? 'online' : 'offline'" @click="goServer">
@@ -157,11 +156,6 @@
 	.brand-title {
 		font-size: 17px;
 		font-weight: 600;
-	}
-	.brand-sub {
-		font-size: 12px;
-		color: #757575;
-		margin-top: 2px;
 	}
 	.server-status {
 		height: 34px;
