@@ -6,15 +6,23 @@ import { accessPolicy, assetPolicy } from "./security.js";
 import { registerUserService } from "../service/user-service.js";
 import { registerClipboardService } from "../service/clipboard-service.js";
 import { registerConfigService } from "../service/config-service.js";
+import { registerInitService } from "../service/init-service.js";
+import { isInitialized } from "../service/init-state.js";
 
 const api = new Hono();
 
 // 所有 /api/* 请求先经过统一访问策略（白名单除外）
 api.use("*", accessPolicy);
 
-api.get("/health", (c) =>
-	c.json({ ok: true, service: "net-clipboard", time: new Date().toISOString() }),
+api.get("/health", async (c) =>
+	c.json({
+		ok: true,
+		service: "net-clipboard",
+		initialized: await isInitialized(c.env),
+		time: new Date().toISOString(),
+	}),
 );
+registerInitService(api);
 registerUserService(api);
 registerClipboardService(api);
 registerConfigService(api);

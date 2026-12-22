@@ -48,7 +48,19 @@
 		return /^https?:\/\/.+/i.test(server);
 	}
 
-	function save() {
+	// 服务器尚未初始化：提示用户并清除刚添加的服务器信息与会话
+	function handleNotInitialized() {
+		updateSettings({ server: "", token: "", username: "" });
+		form.value.server = "";
+		uni.showModal({
+			title: "服务器尚未初始化",
+			content: "该服务器还没有创建管理员账号，请先在网页端打开 /init 页面完成初始化后再添加。已清除填写的服务器地址。",
+			showCancel: false,
+			confirmText: "知道了",
+		});
+	}
+
+	async function save() {
 		if (saving.value) return;
 		const server = normalize();
 		if (!validServer(server)) {
@@ -56,6 +68,12 @@
 			return;
 		}
 		saving.value = true;
+		const probe = await checkServer(server);
+		if (probe.notInitialized) {
+			saving.value = false;
+			handleNotInitialized();
+			return;
+		}
 		form.value.server = server;
 		const old = getSettings().server;
 		if (server !== old) {
@@ -83,6 +101,10 @@
 		testing.value = true;
 		const res = await checkServer(server);
 		testing.value = false;
+		if (res.notInitialized) {
+			handleNotInitialized();
+			return;
+		}
 		if (res.ok) {
 			uni.showToast({ title: "连接成功", icon: "success" });
 		} else {

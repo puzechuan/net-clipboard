@@ -1,5 +1,9 @@
+import { createHash } from "node:crypto";
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
+
+// 测试专用初始化密钥（与 test/index.spec.js 中的值保持一致）
+const TEST_INIT_KEY = "test-init-key";
 
 export default defineConfig({
 	plugins: [
@@ -14,6 +18,8 @@ export default defineConfig({
 					MAIL_USERNAME: "",
 					MAIL_PASSWORD: "",
 					MAIL_HOST: "",
+					// 测试使用独立的初始化密钥摘要，避免把真实密钥写进测试文件
+					INIT_SECRET_SHA256: createHash("sha256").update(TEST_INIT_KEY).digest("hex"),
 				},
 			},
 		})),

@@ -124,6 +124,8 @@ export function getConfig() {
 }
 
 // 测试服务器连通性（公开接口，不需要登录）
+// 返回 { ok: true } 表示服务器可用且已完成初始化；
+// 返回 { ok: false, notInitialized: true } 表示服务器未初始化（需要在网页端 /init 完成初始化）
 export function checkServer(server) {
 	const base = String(server || "").trim().replace(/\/+$/, "");
 	return new Promise((resolve) => {
@@ -138,7 +140,11 @@ export function checkServer(server) {
 			success: (res) => {
 				const body = parseBody(res.data);
 				if (res.statusCode >= 200 && res.statusCode < 300 && body && body.ok) {
-					resolve({ ok: true });
+					if (body.initialized === false) {
+						resolve({ ok: false, notInitialized: true, error: "服务器尚未初始化" });
+					} else {
+						resolve({ ok: true });
+					}
 				} else {
 					resolve({ ok: false, error: "服务器响应异常 (" + res.statusCode + ")" });
 				}

@@ -23,7 +23,9 @@
 		"MAIL_NICKNAME": "ZETAI剪切板",
 		// 验证码有效期（秒）与同邮箱发送间隔（秒）
 		"EMAIL_CODE_TTL": "600",
-		"EMAIL_CODE_COOLDOWN": "60"
+		"EMAIL_CODE_COOLDOWN": "60",
+		// 初始化密钥的 SHA-256 摘要（小写十六进制），仅保存摘要；用于 /api/init 创建管理员
+		"INIT_SECRET_SHA256": "64af07801c47e0bc276ada926a4617c9c918cc8485689d8b961195f802b48f58"
 	},
 	"assets": {
 		// 静态资源根目录：html/、js/、css/、api/ 分目录存放

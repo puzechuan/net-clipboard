@@ -3,12 +3,15 @@
 
 import { randomToken, sha256Hex } from "../crypto.js";
 import { fail, nowSeconds } from "./http.js";
+import { isInitialized } from "../service/init-state.js";
 
 const COOKIE_NAME = "nc_session";
 const SESSION_MAX_AGE = 7 * 24 * 60 * 60; // 7 天
 
 // 白名单中的接口无需登录即可访问；其他 /api/* 接口统一要求登录。
 export const PUBLIC_ROUTES = [
+	{ method: "GET", pattern: /^\/api\/init\/status$/ },
+	{ method: "POST", pattern: /^\/api\/init$/ },
 	{ method: "POST", pattern: /^\/api\/email-code$/ },
 	{ method: "POST", pattern: /^\/api\/register$/ },
 	{ method: "POST", pattern: /^\/api\/login$/ },
@@ -17,9 +20,17 @@ export const PUBLIC_ROUTES = [
 	{ method: "GET", pattern: /^\/api\/health$/ },
 ];
 
+// 系统尚未初始化时仅允许访问的接口：健康检查、初始化状态查询、提交初始化
+export function isInitPhaseRoute(method, pathname) {
+	return (
+		(method === "GET" && (pathname === "/api/health" || pathname === "/api/init/status")) ||
+		(method === "POST" && pathname === "/api/init")
+	);
+}
+
 // public/ 目录下的前端资源按类型分目录存放：
 //   public/html/*.html、public/js/*.js、public/css/*.css、public/api/*.js（前端 API 模块）
-// 页面路径保持友好别名（/、/login、/register），内部映射到 html/ 下的实际文件。
+// 页面路径保持友好别名（/、/login、/register、/init），内部映射到 html/ 下的实际文件。
 export const PAGE_ASSETS = new Map([
 	["/", "/html/index.html"],
 	["/index.html", "/html/index.html"],
@@ -27,9 +38,12 @@ export const PAGE_ASSETS = new Map([
 	["/login.html", "/html/login.html"],
 	["/register", "/html/register.html"],
 	["/register.html", "/html/register.html"],
+	["/init", "/html/init.html"],
+	["/init.html", "/html/init.html"],
 ]);
 
 const INDEX_PAGE_ASSET = "/html/index.html";
+const INIT_PAGE_ASSET = "/html/init.html";
 
 // 登录后才能访问会跳走的页面：已登录用户不必再看登录/注册页
 const AUTH_PAGES = new Set(["/html/login.html", "/html/register.html"]);
@@ -138,6 +152,18 @@ export function isPublicRoute(method, pathname) {
 
 export async function accessPolicy(c, next) {
 	const pathname = new URL(c.req.url).pathname;
+	// 未初始化时只放行初始化相关接口，其余业务接口统一拒绝
+	if (!(await isInitialized(c.env))) {
+		if (isInitPhaseRoute(c.req.method, pathname)) return next();
+		return c.json(
+			{
+				error: "系统尚未初始化，请先在网页端完成管理员初始化",
+				code: "NOT_INITIALIZED",
+				initialized: false,
+			},
+			403,
+		);
+	}
 	if (isPublicRoute(c.req.method, pathname)) return next();
 
 	const userId = await getSessionUserId(c);
@@ -153,6 +179,23 @@ export async function assetPolicy(c, next) {
 	const pathname = new URL(c.req.url).pathname;
 	const assetPath = resolveAssetPath(pathname);
 	if (!assetPath) return next();
+
+	const initialized = await isInitialized(c.env);
+	const isInitPage = assetPath === INIT_PAGE_ASSET;
+
+	// 未初始化：只允许进入 /init 页面，其他页面统一跳转到 /init
+	if (!initialized) {
+		if (assetPath.endsWith(".html") && !isInitPage) {
+			return redirectTo(c, "/init");
+		}
+		return serveAsset(c, assetPath);
+	}
+
+	// 已初始化：/init 页面关闭，已登录回首页，未登录去登录页
+	if (isInitPage) {
+		const userId = await getSessionUserId(c);
+		return redirectTo(c, userId ? "/" : "/login");
+	}
 
 	if (assetPath.endsWith(".html")) {
 		const userId = await getSessionUserId(c);

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { hashSecret } from "../src/crypto.js";
 
 const TEST_CODE = "246810";
+const TEST_INIT_KEY = "test-init-key";
 
 function sessionCookie(response) {
 	const raw = response.headers.get("set-cookie");
@@ -45,12 +46,120 @@ async function push(cookie, content, extra = {}) {
 	return { response, body: await response.json() };
 }
 
+// 初始化测试必须排在最前面：它把系统从「未初始化」推进到「已初始化」，后续用例依赖该状态
+describe("系统初始化", () => {
+	it("未初始化时只允许访问 /init 页面与初始化相关接口", async () => {
+		const status = await (await SELF.fetch("http://example.com/api/init/status")).json();
+		expect(status).toEqual({ initialized: false });
+
+		const health = await (await SELF.fetch("http://example.com/api/health")).json();
+		expect(health.ok).toBe(true);
+		expect(health.initialized).toBe(false);
+
+		for (const path of ["/", "/login", "/register", "/html/index.html", "/html/register.html"]) {
+			const page = await SELF.fetch(`http://example.com${path}`, { redirect: "manual" });
+			expect(page.status, path).toBe(302);
+			expect(page.headers.get("location"), path).toBe("http://example.com/init");
+		}
+
+		const initPage = await SELF.fetch("http://example.com/init");
+		expect(initPage.status).toBe(200);
+		expect(await initPage.text()).toContain("初始化密钥");
+
+		const initScript = await SELF.fetch("http://example.com/js/init.js");
+		expect(initScript.status).toBe(200);
+
+		const config = await SELF.fetch("http://example.com/api/config");
+		expect(config.status).toBe(403);
+		expect((await config.json()).code).toBe("NOT_INITIALIZED");
+
+		const clipboard = await SELF.fetch("http://example.com/api/clipboard");
+		expect(clipboard.status).toBe(403);
+
+		const registerRes = await postJson("/api/register", {
+			username: "early",
+			email: "early@example.com",
+			code: "123456",
+			password: "another-password",
+		});
+		expect(registerRes.status).toBe(403);
+
+		const loginRes = await postJson("/api/login", { username: "root", password: "root-password-123" });
+		expect(loginRes.status).toBe(403);
+	});
+
+	it("初始化密钥错误或参数非法时拒绝创建管理员", async () => {
+		const wrongKey = await postJson("/api/init", {
+			username: "root",
+			password: "root-password-123",
+			initKey: "wrong-key",
+		});
+		expect(wrongKey.status).toBe(403);
+		expect((await wrongKey.json()).error).toBe("初始化密钥不正确");
+
+		const shortPassword = await postJson("/api/init", {
+			username: "root",
+			password: "short",
+			initKey: TEST_INIT_KEY,
+		});
+		expect(shortPassword.status).toBe(400);
+
+		const status = await (await SELF.fetch("http://example.com/api/init/status")).json();
+		expect(status.initialized).toBe(false);
+	});
+
+	it("正确密钥创建管理员并自动登录，之后 /init 入口关闭", async () => {
+		const response = await postJson("/api/init", {
+			username: "root",
+			password: "root-password-123",
+			initKey: TEST_INIT_KEY,
+		});
+		expect(response.status).toBe(201);
+		const cookie = sessionCookie(response);
+		const body = await response.json();
+		expect(body.user).toMatchObject({ username: "root", is_admin: true });
+		expect(body.token).toBeUndefined();
+
+		const me = await SELF.fetch("http://example.com/api/me", { headers: { cookie } });
+		expect((await me.json()).user).toMatchObject({ username: "root", is_admin: true });
+
+		const status = await (await SELF.fetch("http://example.com/api/init/status")).json();
+		expect(status.initialized).toBe(true);
+
+		const health = await (await SELF.fetch("http://example.com/api/health")).json();
+		expect(health.initialized).toBe(true);
+
+		// 已初始化后 /init 关闭：已登录回首页，未登录去登录页
+		const initAuthed = await SELF.fetch("http://example.com/init", {
+			headers: { cookie },
+			redirect: "manual",
+		});
+		expect(initAuthed.status).toBe(302);
+		expect(initAuthed.headers.get("location")).toBe("http://example.com/");
+
+		const initAnon = await SELF.fetch("http://example.com/init", { redirect: "manual" });
+		expect(initAnon.status).toBe(302);
+		expect(initAnon.headers.get("location")).toBe("http://example.com/login");
+
+		// 重复初始化被拒绝
+		const repeat = await postJson("/api/init", {
+			username: "root2",
+			password: "root-password-123",
+			initKey: TEST_INIT_KEY,
+		});
+		expect(repeat.status).toBe(409);
+
+		const loginPage = await SELF.fetch("http://example.com/login");
+		expect(loginPage.status).toBe(200);
+	});
+});
+
 describe("公开接口与页面策略", () => {
 	it("健康检查与公开配置无需登录", async () => {
 		const health = await SELF.fetch("http://example.com/api/health");
 		expect(health.status).toBe(200);
 		const healthBody = await health.json();
-		expect(healthBody).toMatchObject({ ok: true, service: "net-clipboard" });
+		expect(healthBody).toMatchObject({ ok: true, service: "net-clipboard", initialized: true });
 
 		const config = await SELF.fetch("http://example.com/api/config");
 		expect(config.status).toBe(200);

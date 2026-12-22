@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<meta name="theme-color" content="#ffffff" />
+		<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23111111'/%3E%3Crect x='20' y='16' width='24' height='32' rx='5' fill='none' stroke='%23ffffff' stroke-width='4'/%3E%3Crect x='26' y='12' width='12' height='8' rx='3' fill='%23ffffff'/%3E%3C/svg%3E" />
+		<title>初始化 · 剪贴板同步</title>
+		<link rel="stylesheet" href="/css/styles.css" />
+	</head>
+	<body class="auth-page">
+		<div class="backdrop" aria-hidden="true"></div>
+
+		<header class="topbar">
+			<div class="brand">
+				<span class="brand-mark" aria-hidden="true">
+					<svg viewBox="0 0 64 64" width="24" height="24" focusable="false">
+						<rect x="20" y="16" width="24" height="32" rx="5" fill="none" stroke="currentColor" stroke-width="4" />
+						<rect x="26" y="12" width="12" height="8" rx="3" fill="currentColor" />
+						<path d="M27 30h10M27 37h10" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" />
+					</svg>
+				</span>
+				<div>
+					<strong>剪贴板同步</strong>
+					<small>手机复制，这里粘贴</small>
+				</div>
+			</div>
+			<div class="account"></div>
+		</header>
+
+		<main class="container">
+			<section class="auth-wrap">
+				<div class="auth-card card">
+					<h1>初始化系统</h1>
+					<p class="muted">首次使用请创建管理员账号，创建后此入口会自动关闭。</p>
+
+					<div id="authNotice" class="notice hidden"></div>
+
+					<form id="initForm" autocomplete="off">
+						<label>
+							<span>管理员用户名</span>
+							<input id="username" name="username" autocomplete="username" pattern="[A-Za-z0-9_-]{3,32}" placeholder="3-32 位字母、数字、_ 或 -" required />
+						</label>
+						<label>
+							<span>管理员密码</span>
+							<input id="password" name="password" type="password" autocomplete="new-password" placeholder="至少 8 位" required />
+						</label>
+						<label>
+							<span>确认密码</span>
+							<input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" placeholder="再次输入密码" required />
+						</label>
+						<label>
+							<span>初始化密钥</span>
+							<input id="initKey" name="initKey" type="password" autocomplete="off" placeholder="请输入部署时设置的初始化密钥" required />
+						</label>
+						<button id="initSubmit" type="submit" class="btn primary block">创建管理员账号</button>
+					</form>
+
+					<p class="fine-print">初始化密钥仅用于首次创建管理员，请勿泄露给他人。</p>
+				</div>
+			</section>
+		</main>
+
+		<div id="toast" class="toast hidden" role="status"></div>
+		<script type="module" src="/js/init.js"></script>
+	</body>
+</html>
