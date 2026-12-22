@@ -1,12 +1,5 @@
 <template>
 	<view class="page">
-		<view class="icon-bar">
-			<view class="server-status" :class="serverOnline ? 'online' : 'offline'" @click="goServer">
-				<image class="server-icon" src="/static/server-settings.png" mode="aspectFit"></image>
-				<view class="server-dot"></view>
-			</view>
-		</view>
-
 		<view class="card">
 			<view class="account-row">
 				<text class="account-label">当前账号</text>
@@ -25,6 +18,7 @@
 			</view>
 
 			<button class="btn primary block" @click="save"><text class="btn-text primary-text">保存设置</text></button>
+			<button class="btn block" @click="goServer"><text class="btn-text">设置服务器</text></button>
 			<button class="btn block" @click="testConnection"><text class="btn-text">测试连接</text></button>
 			<button v-if="loggedIn" class="btn block" @click="doLogout"><text class="btn-text">退出登录</text></button>
 			<button v-if="!loggedIn" class="btn block" @click="goLogin"><text class="btn-text">去登录</text></button>
@@ -32,7 +26,7 @@
 
 		<view class="card about">
 			<text class="label">说明</text>
-			<text class="hint">账号登录状态与设备名称仅保存在本机；服务器地址可点击右上角状态图标设置。退出登录会清除本机登录状态，再次同步需要重新登录。</text>
+			<text class="hint">账号登录状态与设备名称仅保存在本机；服务器地址可点击「设置服务器」按钮修改。退出登录会清除本机登录状态，再次同步需要重新登录。</text>
 		</view>
 	</view>
 </template>
@@ -45,22 +39,14 @@
 		getMe,
 		logout,
 		clearSession,
-		probeServer,
 	} from "../../common/api.js";
 
 	const form = ref({ device: "" });
 	const server = ref("");
 	const username = ref("");
 	const loggedIn = ref(false);
-	const serverOnline = ref(false);
-
-	async function refreshServerStatus() {
-		const res = await probeServer();
-		serverOnline.value = res.ok;
-	}
 
 	onShow(() => {
-		refreshServerStatus();
 		const settings = getSettings();
 		server.value = settings.server;
 		form.value = { device: settings.device };
@@ -146,38 +132,6 @@
 	.account-value {
 		font-size: 14px;
 		font-weight: 600;
-	}
-	.icon-bar {
-		flex-direction: row;
-		justify-content: flex-end;
-		margin-bottom: 10px;
-	}
-	.server-status {
-		height: 34px;
-		padding: 0 11px;
-		border-radius: 17px;
-		border: 1px solid #111111;
-		background-color: #111111;
-		flex-direction: row;
-		align-items: center;
-		justify-content: center;
-	}
-	.server-icon {
-		width: 17px;
-		height: 17px;
-	}
-	.server-dot {
-		width: 8px;
-		height: 8px;
-		border-radius: 4px;
-		background-color: #d33;
-		margin-left: 6px;
-	}
-	.server-status.online .server-dot {
-		background-color: #16a34a;
-	}
-	.server-status.offline .server-dot {
-		background-color: #d33;
 	}
 	.field {
 		margin-bottom: 14px;
