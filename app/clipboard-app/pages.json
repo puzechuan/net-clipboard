@@ -10,10 +10,7 @@
 			"path": "pages/history/history",
 			"style": {
 				"navigationBarTitleText": "历史记录",
-				// #ifdef APP
-				"disableScroll": true
-				// #endif
-				// #ifdef H5
+				"disableScroll": true,
 				"enablePullDownRefresh": true,
 				"backgroundTextStyle": "dark",
 				"h5": {
@@ -23,7 +20,6 @@
 						"color": "#111111"
 					}
 				}
-				// #endif
 			}
 		},
 		{
@@ -66,10 +62,7 @@
 			"path": "pages/devices/devices",
 			"style": {
 				"navigationBarTitleText": "设备管理",
-				// #ifdef APP
-				"disableScroll": true
-				// #endif
-				// #ifdef H5
+				"disableScroll": true,
 				"enablePullDownRefresh": true,
 				"backgroundTextStyle": "dark",
 				"h5": {
@@ -79,7 +72,6 @@
 						"color": "#111111"
 					}
 				}
-				// #endif
 			}
 		}
 	],
