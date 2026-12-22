@@ -74,7 +74,7 @@ export function getDeviceName() {
 }
 
 function defaultSettings() {
-	return { server: "", device: getDeviceName(), token: "", username: "", autoCapture: true, backgroundCapture: false };
+	return { server: "", device: getDeviceName(), token: "", username: "", autoCapture: true, backgroundCapture: false, backgroundCaptureExplicitOff: false };
 }
 
 export function getSettings() {
@@ -89,6 +89,7 @@ export function getSettings() {
 				username: String(parsed.username || ""),
 				autoCapture: parsed.autoCapture !== false,
 				backgroundCapture: parsed.backgroundCapture === true,
+				backgroundCaptureExplicitOff: parsed.backgroundCaptureExplicitOff === true,
 			};
 		}
 	} catch (e) {

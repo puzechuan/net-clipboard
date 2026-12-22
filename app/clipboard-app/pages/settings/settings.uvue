@@ -71,9 +71,13 @@
 		logout,
 		clearSession,
 		isAccessibilityEnabled,
-		openAccessibilitySettings,
 	} from "../../common/api.js";
-	import { syncNativeConfig } from "../../common/capture.js";
+	import {
+		syncNativeConfig,
+		syncAccessibilityState,
+		showAccessibilityRequest,
+		requestAccessibilityPermission,
+	} from "../../common/capture.js";
 
 	const form = ref({ device: "" });
 	const username = ref("");
@@ -90,25 +94,41 @@
 	}
 
 	function toggleBackgroundCapture() {
-		backgroundCapture.value = !backgroundCapture.value;
-		updateSettings({ backgroundCapture: backgroundCapture.value });
-		syncNativeConfig();
 		if (backgroundCapture.value) {
-			uni.showModal({
-				title: "开启后台监听",
-				content: "将前往系统设置开启「ZETAI 剪贴板监听」无障碍服务。部分机型受 Android 限制可能无法读取剪贴板。",
-				confirmText: "去设置",
-				success: (res) => { if (res.confirm) openAccessibilitySettings(); },
-			});
-		} else {
+			// 记录「用户显式关闭」，避免系统授权还在时被自动同步逻辑重新打开
+			backgroundCapture.value = false;
+			updateSettings({ backgroundCapture: false, backgroundCaptureExplicitOff: true });
+			syncNativeConfig();
 			uni.showToast({ title: "后台监听已关闭", icon: "none" });
+			return;
 		}
+		// 系统已授权：直接打开，无需再去系统设置
+		if (isAccessibilityEnabled()) {
+			backgroundCapture.value = true;
+			accessibilityOn.value = true;
+			updateSettings({ backgroundCapture: true, backgroundCaptureExplicitOff: false });
+			syncNativeConfig();
+			uni.showToast({ title: "后台监听已开启", icon: "none" });
+			return;
+		}
+		// 未授权：先请求无障碍权限，用户确认「去开启」后才落开关并跳到系统设置
+		uni.showModal({
+			title: "请求无障碍权限",
+			content: "将前往系统设置开启「ZETAI 剪贴板监听」无障碍服务。部分机型受 Android 限制可能无法读取剪贴板。",
+			confirmText: "去开启",
+			cancelText: "暂不",
+			success: (res) => {
+				if (!res.confirm) return;
+				backgroundCapture.value = true;
+				requestAccessibilityPermission();
+			},
+		});
 	}
 
 	function openAccessibility() {
-		accessibilityOn.value = isAccessibilityEnabled();
-		if (!accessibilityOn.value) openAccessibilitySettings();
-		else uni.showToast({ title: "系统已授权无障碍服务", icon: "none" });
+		accessibilityOn.value = syncAccessibilityState();
+		if (accessibilityOn.value) uni.showToast({ title: "系统已授权无障碍服务", icon: "none" });
+		else showAccessibilityRequest();
 	}
 
 	onShow(async () => {
@@ -117,8 +137,8 @@
 		username.value = settings.username;
 		loggedIn.value = isLoggedIn();
 		autoCapture.value = settings.autoCapture !== false;
-		backgroundCapture.value = settings.backgroundCapture === true;
-		accessibilityOn.value = isAccessibilityEnabled();
+		accessibilityOn.value = syncAccessibilityState();
+		backgroundCapture.value = getSettings().backgroundCapture === true;
 		syncNativeConfig();
 		if (!loggedIn.value) return;
 		const res = await getMe();

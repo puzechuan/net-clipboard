@@ -1,5 +1,14 @@
 <template>
 	<view class="page">
+		<!-- 未获得无障碍权限时的常驻引导：点击弹出请求并跳转系统设置 -->
+		<view v-if="showAccessibilityNotice" class="notice-card" @click="requestAccessibility">
+			<view class="notice-main">
+				<text class="notice-title">请求无障碍权限</text>
+				<text class="notice-desc">开启后，在其他应用复制的文字会自动同步到剪贴板</text>
+			</view>
+			<text class="notice-action">去开启 ›</text>
+		</view>
+
 		<view class="card">
 			<view class="card-title">
 				<text class="title">同步剪贴板</text>
@@ -55,7 +64,14 @@
 		pushClipboard,
 		getLatest,
 	} from "../../common/api.js";
-	import { markUploaded, markSelfWrite } from "../../common/capture.js";
+	import {
+		markUploaded,
+		markSelfWrite,
+		androidAccessibilitySupported,
+		syncAccessibilityState,
+		requestAccessibilityOnLaunch,
+		showAccessibilityRequest,
+	} from "../../common/capture.js";
 
 	const loggedIn = ref(false);
 	const username = ref("");
@@ -63,7 +79,19 @@
 	const latest = ref(null);
 	const sending = ref(false);
 	const syncHint = ref("");
+	const showAccessibilityNotice = ref(false);
 	let syncHintTimer = null;
+	let promptTimer = null;
+
+	// 刷新无障碍授权状态：未授权时显示顶部引导卡片
+	function refreshAccessibility() {
+		const granted = syncAccessibilityState();
+		showAccessibilityNotice.value = androidAccessibilitySupported() && loggedIn.value && !granted;
+	}
+
+	function requestAccessibility() {
+		showAccessibilityRequest();
+	}
 
 	function showSyncHint(message) {
 		syncHint.value = message;
@@ -99,12 +127,27 @@
 	onShow(async () => {
 		loggedIn.value = isLoggedIn();
 		username.value = getSettings().username;
+		refreshAccessibility();
 		if (!loggedIn.value) {
 			goLogin();
 			return;
 		}
+		// 登录后进入主界面：若尚未授予无障碍权限，主动弹窗请求一次（12 小时内不重复打扰）
+		if (promptTimer) clearTimeout(promptTimer);
+		promptTimer = setTimeout(() => {
+			promptTimer = null;
+			refreshAccessibility();
+			requestAccessibilityOnLaunch();
+		}, 600);
 		localContent.value = await readLocalClipboard();
 		await loadLatest();
+	});
+
+	onHide(() => {
+		if (promptTimer) {
+			clearTimeout(promptTimer);
+			promptTimer = null;
+		}
 	});
 
 	async function sync() {
@@ -147,6 +190,35 @@
 		border-radius: 18px;
 		padding: 16px;
 		margin-bottom: 14px;
+	}
+	.notice-card {
+		flex-direction: row;
+		align-items: center;
+		background-color: #ffffff;
+		border: 1px solid #111111;
+		border-radius: 18px;
+		padding: 14px 16px;
+		margin-bottom: 14px;
+	}
+	.notice-main {
+		flex: 1;
+	}
+	.notice-title {
+		font-size: 14px;
+		font-weight: 600;
+		color: #0b0b0b;
+	}
+	.notice-desc {
+		font-size: 11px;
+		color: #757575;
+		margin-top: 4px;
+		line-height: 1.5;
+	}
+	.notice-action {
+		font-size: 13px;
+		font-weight: 600;
+		color: #111111;
+		margin-left: 10px;
 	}
 	.card-title {
 		flex-direction: row;

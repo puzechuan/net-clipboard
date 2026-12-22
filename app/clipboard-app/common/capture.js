@@ -11,6 +11,9 @@ import {
 	markLocalWrite,
 	requeuePending,
 	getConfig,
+	isAccessibilityEnabled,
+	openAccessibilitySettings,
+	updateSettings,
 } from "./api.js";
 
 function foregroundCaptureEnabled() {
@@ -123,4 +126,65 @@ export function syncNativeConfig() {
 	getConfig().then((res) => {
 		if (res.ok && res.data) setMaxContentLength(res.data.max_content_length);
 	}).catch(() => {});
+}
+
+// ===== Android 无障碍权限引导 =====
+// 无障碍服务无法用系统运行时弹窗直接授予，只能弹窗说明后跳转系统设置由用户手动开启。
+const ACCESSIBILITY_PROMPT_KEY = "net_clipboard_accessibility_prompt_at";
+const ACCESSIBILITY_PROMPT_INTERVAL_MS = 12 * 60 * 60 * 1000;
+
+// 仅 Android 需要无障碍授权；其他平台返回 false
+export function androidAccessibilitySupported() {
+	// #ifdef APP-ANDROID
+	return true;
+	// #endif
+	// #ifndef APP-ANDROID
+	return false;
+	// #endif
+}
+
+// 用户确认开启后的统一动作：先打开后台采集开关（授权返回后即可直接工作），再跳系统无障碍设置
+export function requestAccessibilityPermission() {
+	updateSettings({ backgroundCapture: true, backgroundCaptureExplicitOff: false });
+	syncNativeConfig();
+	openAccessibilitySettings();
+}
+
+// 弹出无障碍权限请求（用户主动点击入口时调用，不节流）
+export function showAccessibilityRequest() {
+	if (!androidAccessibilitySupported()) return;
+	if (isAccessibilityEnabled()) {
+		uni.showToast({ title: "无障碍服务已开启", icon: "none" });
+		return;
+	}
+	uni.showModal({
+		title: "请求无障碍权限",
+		content: "开启后，在其他应用复制的文字会自动同步到剪贴板。接下来会打开系统设置，请在「已下载的服务 / 已安装的服务」中开启「ZETAI 剪贴板监听」。",
+		confirmText: "去开启",
+		cancelText: "暂不",
+		success: (res) => { if (res.confirm) requestAccessibilityPermission(); },
+	});
+}
+
+// 登录后进入主界面/切回前台时调用：未授权且 12 小时内没主动弹过，就请求一次
+export function requestAccessibilityOnLaunch() {
+	if (!androidAccessibilitySupported() || !isLoggedIn()) return;
+	if (isAccessibilityEnabled()) return;
+	const last = Number(uni.getStorageSync(ACCESSIBILITY_PROMPT_KEY) || 0);
+	if (last > 0 && Date.now() - last < ACCESSIBILITY_PROMPT_INTERVAL_MS) return;
+	uni.setStorageSync(ACCESSIBILITY_PROMPT_KEY, Date.now());
+	showAccessibilityRequest();
+}
+
+// 同步系统授权状态：若系统刚授权且用户没手动关闭过后台监听，则把开关一并置为开启，让服务立即生效。
+// 返回当前是否已授权（非 Android 端恒为 true）。
+export function syncAccessibilityState() {
+	if (!androidAccessibilitySupported()) return true;
+	const granted = isAccessibilityEnabled();
+	const settings = getSettings();
+	if (granted && settings.backgroundCapture !== true && settings.backgroundCaptureExplicitOff !== true) {
+		updateSettings({ backgroundCapture: true });
+		configureCapture(true);
+	}
+	return granted;
 }
