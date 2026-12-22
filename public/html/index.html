@@ -34,31 +34,22 @@
 		<main class="container">
 			<div class="intro">
 				<h1>剪贴板</h1>
-				<p class="muted" id="limitHint">手机端登录同一账号后，推送的内容会出现在这里。</p>
+				<p class="muted" id="limitHint">在左侧选择已登录的设备，查看该设备同步的剪贴板内容。</p>
 			</div>
 
 			<div class="grid">
-				<section class="card">
+				<aside class="card device-sidebar">
 					<div class="card-title">
-						<h2>最新内容</h2>
-						<span class="status" id="status"><span class="status-dot"></span><span id="statusText">未连接</span></span>
+						<h2>已登录设备</h2>
+						<button id="refreshDevicesBtn" type="button" class="btn small" data-action="refresh-devices">刷新</button>
 					</div>
+					<div class="device-list" id="deviceList"><div class="empty">加载中…</div></div>
+					<p class="hint">点击设备查看对应的剪贴板；同一账号在不同设备登录后会共用数据。</p>
+				</aside>
 
-					<div class="clip-meta" id="latestMeta"></div>
-					<div class="clip-box">
-						<div class="clip-empty" id="latestEmpty">暂无内容，等待手机同步…</div>
-						<pre class="clip-text hidden" id="latestContent"></pre>
-					</div>
-
-					<div class="actions">
-						<button id="copyLatestBtn" type="button" class="btn" data-action="copy-latest" disabled>复制</button>
-						<button id="openLatestBtn" type="button" class="btn hidden" data-action="open-latest">打开链接</button>
-					</div>
-				</section>
-
-				<section class="card">
+				<section class="card history-card">
 					<div class="card-title">
-						<h2>历史记录</h2>
+						<h2 id="historyTitle">剪贴板</h2>
 						<div class="toolbar">
 							<label class="toggle">
 								<input type="checkbox" id="autoRefresh" checked />
@@ -74,7 +65,7 @@
 				</section>
 			</div>
 
-			<p class="fine-print">手机端与网页端使用同一账号登录，配置保存在各自设备上。</p>
+			<p class="fine-print">设备列表来自当前账号的已登录设备，选择设备后只显示该设备推送的剪贴板记录。</p>
 		</main>
 
 		<div id="toast" class="toast hidden" role="status"></div>

@@ -541,6 +541,86 @@ describe("剪贴板接口", () => {
 		expect(aliceLatest.item.content).toBe("alice secret");
 	});
 
+	it("按设备筛选剪贴板、返回设备列表与按设备清空", async () => {
+		const { cookie } = await register("ivan");
+		const appLogin = await postJson(
+			"/api/login",
+			{ username: "ivan", password: "correct-horse-battery", device: "Pixel 9" },
+			{ "x-client": "app" },
+		);
+		const { token } = await appLogin.json();
+
+		// App 推送未带 device 时沿用当前登录会话的设备名
+		const appPush = await SELF.fetch("http://example.com/api/clipboard", {
+			method: "POST",
+			headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+			body: JSON.stringify({ content: "from pixel" }),
+		});
+		expect(appPush.status).toBe(201);
+		expect((await appPush.json()).item.device).toBe("Pixel 9");
+
+		await push(cookie, "from laptop", { device: "Chrome · Test" });
+
+		const devicesRes = await SELF.fetch("http://example.com/api/clipboard/devices", {
+			headers: { cookie },
+		});
+		expect(devicesRes.status).toBe(200);
+		const { devices } = await devicesRes.json();
+		const names = devices.map((d) => d.device);
+		expect(names).toEqual(expect.arrayContaining(["Pixel 9", "浏览器"]));
+		expect(devices.find((d) => d.device === "浏览器").current).toBe(true);
+		expect(devices.find((d) => d.device === "Pixel 9")).toMatchObject({
+			client: "app",
+			current: false,
+		});
+
+		const pixelHistory = await (
+			await SELF.fetch(
+				`http://example.com/api/clipboard/history?device=${encodeURIComponent("Pixel 9")}`,
+				{ headers: { cookie } },
+			)
+		).json();
+		expect(pixelHistory.items.map((i) => i.content)).toEqual(["from pixel"]);
+
+		const laptopHistory = await (
+			await SELF.fetch(
+				`http://example.com/api/clipboard/history?device=${encodeURIComponent("Chrome · Test")}`,
+				{ headers: { cookie } },
+			)
+		).json();
+		expect(laptopHistory.items.map((i) => i.content)).toEqual(["from laptop"]);
+
+		// 按设备清空不影响其他设备
+		const cleared = await (
+			await SELF.fetch(
+				`http://example.com/api/clipboard?device=${encodeURIComponent("Pixel 9")}`,
+				{ method: "DELETE", headers: { cookie } },
+			)
+		).json();
+		expect(cleared.deleted).toBe(1);
+		const remaining = await (
+			await SELF.fetch("http://example.com/api/clipboard/history", { headers: { cookie } })
+		).json();
+		expect(remaining.items.map((i) => i.content)).toEqual(["from laptop"]);
+
+		// 非法 device 参数
+		expect(
+			(
+				await SELF.fetch(`http://example.com/api/clipboard/history?device=${"x".repeat(101)}`, {
+					headers: { cookie },
+				})
+			).status,
+		).toBe(400);
+		expect(
+			(
+				await SELF.fetch(`http://example.com/api/clipboard?device=${"x".repeat(101)}`, {
+					method: "DELETE",
+					headers: { cookie },
+				})
+			).status,
+		).toBe(400);
+	});
+
 	it("校验非法请求体与非法查询参数", async () => {
 		const { cookie } = await register("heidi");
 		expect((await push(cookie, "")).response.status).toBe(400);

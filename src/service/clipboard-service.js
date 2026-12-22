@@ -10,6 +10,7 @@ const CONTENT_TYPE_LENGTH = 100;
 const SOURCE_LENGTH = 50;
 const DEVICE_LENGTH = 100;
 const CLIENT_ID_LENGTH = 100;
+const SESSION_ID_LENGTH = 16;
 
 const SELECT_COLUMNS = `
 	id,
@@ -63,14 +64,30 @@ async function getLatest(db, userId) {
 	return results[0] ?? null;
 }
 
-async function getHistory(db, userId, limit, before) {
-	const sql = before
-		? `SELECT ${SELECT_COLUMNS} FROM clipboard WHERE user_id = ? AND id < ? ORDER BY id DESC LIMIT ?`
-		: `SELECT ${SELECT_COLUMNS} FROM clipboard WHERE user_id = ? ORDER BY id DESC LIMIT ?`;
-	const statement = before
-		? db.prepare(sql).bind(userId, before, limit + 1)
-		: db.prepare(sql).bind(userId, limit + 1);
-	const { results } = await statement.all();
+// 解析可选的 device 查询参数：未传或空串表示不筛选，超长返回 undefined 表示非法
+function parseDeviceQuery(value) {
+	if (value === undefined || value === null || value === "") return null;
+	if (typeof value !== "string" || value.length > DEVICE_LENGTH) return undefined;
+	return value;
+}
+
+async function getHistory(db, userId, limit, before, device = null) {
+	const conditions = ["user_id = ?"];
+	const params = [userId];
+	if (device !== null) {
+		conditions.push("device = ?");
+		params.push(device);
+	}
+	if (before !== null) {
+		conditions.push("id < ?");
+		params.push(before);
+	}
+	const { results } = await db
+		.prepare(
+			`SELECT ${SELECT_COLUMNS} FROM clipboard WHERE ${conditions.join(" AND ")} ORDER BY id DESC LIMIT ?`,
+		)
+		.bind(...params, limit + 1)
+		.all();
 	return {
 		items: results.slice(0, limit),
 		hasMore: results.length > limit,
@@ -115,11 +132,18 @@ async function pushEntry(db, userId, payload) {
 	return { item, duplicate: false };
 }
 
-async function deleteEntries(db, userId, id) {
+async function deleteEntries(db, userId, id, device = null) {
 	if (id !== null) {
 		const info = await db
 			.prepare("DELETE FROM clipboard WHERE id = ? AND user_id = ?")
 			.bind(id, userId)
+			.run();
+		return info.meta?.changes ?? 0;
+	}
+	if (device !== null) {
+		const info = await db
+			.prepare("DELETE FROM clipboard WHERE user_id = ? AND device = ?")
+			.bind(userId, device)
 			.run();
 		return info.meta?.changes ?? 0;
 	}
@@ -133,11 +157,50 @@ export function registerClipboardService(api) {
 		try {
 			const body = await readJson(c);
 			const payload = parsePushPayload(body, maxContentLength(c.env));
+			// 未显式带设备名时，沿用当前登录会话的设备名，保证能按设备归类查看
+			if (!payload.device) {
+				const session = await c.env.DB.prepare("SELECT device FROM sessions WHERE token_hash = ?")
+					.bind(c.get("sessionHash"))
+					.first();
+				if (session?.device) payload.device = session.device;
+			}
 			const { item, duplicate } = await pushEntry(c.env.DB, c.get("userId"), payload);
 			return c.json({ item: publicClip(item), duplicate }, duplicate ? 200 : 201);
 		} catch (error) {
 			return failFromError(c, error);
 		}
+	});
+
+	// 当前账号的已登录设备（按设备名聚合多次登录）
+	api.get("/clipboard/devices", async (c) => {
+		const userId = c.get("userId");
+		const currentId = String(c.get("sessionHash") || "").slice(0, SESSION_ID_LENGTH);
+		const now = Math.floor(Date.now() / 1000);
+		const { results } = await c.env.DB.prepare(
+			`SELECT substr(token_hash, 1, ${SESSION_ID_LENGTH}) AS id, client, device, created_at
+			 FROM sessions
+			 WHERE user_id = ? AND expires_at > ?
+			 ORDER BY created_at DESC`,
+		)
+			.bind(userId, now)
+			.all();
+
+		const grouped = new Map();
+		for (const row of results || []) {
+			const device = row.device || (row.client === "app" ? "手机 App" : "浏览器");
+			const existing = grouped.get(device);
+			if (!existing) {
+				grouped.set(device, {
+					device,
+					client: row.client,
+					current: row.id === currentId,
+					last_login_at: row.created_at,
+				});
+			} else if (row.id === currentId) {
+				existing.current = true;
+			}
+		}
+		return c.json({ devices: Array.from(grouped.values()) });
 	});
 
 	// 读取最新一条；?after=<id> 用于低成本轮询
@@ -149,7 +212,7 @@ export function registerClipboardService(api) {
 		return c.json({ item: item ? publicClip(item) : null, unchanged });
 	});
 
-	// 历史记录：?limit=1..100&before=<id>
+	// 历史记录：?limit=1..100&before=<id>&device=<设备名>
 	api.get("/clipboard/history", async (c) => {
 		const rawLimit = c.req.query("limit");
 		const limit = rawLimit === undefined ? DEFAULT_HISTORY_LIMIT : Number(rawLimit);
@@ -158,15 +221,19 @@ export function registerClipboardService(api) {
 		}
 		const before = parsePositiveInt(c.req.query("before"));
 		if (before === undefined) return fail(c, 400, "查询参数 before 必须为正整数");
-		const { items, hasMore } = await getHistory(c.env.DB, c.get("userId"), limit, before);
+		const device = parseDeviceQuery(c.req.query("device"));
+		if (device === undefined) return fail(c, 400, `查询参数 device 长度不能超过 ${DEVICE_LENGTH}`);
+		const { items, hasMore } = await getHistory(c.env.DB, c.get("userId"), limit, before, device);
 		return c.json({ items: items.map(publicClip), hasMore });
 	});
 
-	// 删除单条（?id=）或清空全部
+	// 删除单条（?id=）、清空指定设备（?device=）或清空全部
 	api.delete("/clipboard", async (c) => {
 		const id = parsePositiveInt(c.req.query("id"));
 		if (id === undefined) return fail(c, 400, "查询参数 id 必须为正整数");
-		const deleted = await deleteEntries(c.env.DB, c.get("userId"), id);
+		const device = parseDeviceQuery(c.req.query("device"));
+		if (device === undefined) return fail(c, 400, `查询参数 device 长度不能超过 ${DEVICE_LENGTH}`);
+		const deleted = await deleteEntries(c.env.DB, c.get("userId"), id, device);
 		return c.json({ deleted });
 	});
 }

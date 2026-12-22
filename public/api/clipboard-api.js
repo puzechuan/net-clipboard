@@ -1,15 +1,20 @@
 import { request } from "./request.js";
 
-// 剪贴板服务：读取最新/历史、推送、删除与清空
+// 剪贴板服务：已登录设备、最新/历史、推送、删除与清空
+
+export function getDevices() {
+	return request("/api/clipboard/devices");
+}
 
 export function getLatest(after) {
 	const query = after ? `?after=${encodeURIComponent(after)}` : "";
 	return request(`/api/clipboard${query}`);
 }
 
-export function getHistory({ limit = 20, before } = {}) {
+export function getHistory({ limit = 20, before, device } = {}) {
 	const params = new URLSearchParams({ limit: String(limit) });
 	if (before) params.set("before", String(before));
+	if (device) params.set("device", device);
 	return request(`/api/clipboard/history?${params.toString()}`);
 }
 
@@ -24,6 +29,8 @@ export function deleteClip(id) {
 	return request(`/api/clipboard?id=${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
-export function clearClips() {
-	return request("/api/clipboard", { method: "DELETE" });
+// 传 device 时只清空该设备的记录；不传则清空当前账号全部记录
+export function clearClips(device) {
+	const query = device ? `?device=${encodeURIComponent(device)}` : "";
+	return request(`/api/clipboard${query}`, { method: "DELETE" });
 }

@@ -185,7 +185,7 @@ export function pushClipboard(content, contentType, clientId) {
 			content: content,
 			contentType: contentType || "text/plain",
 			source: "phone",
-			device: settings.device || undefined,
+			device: settings.device || "Android 设备",
 			clientId: clientId || undefined,
 		},
 	});
