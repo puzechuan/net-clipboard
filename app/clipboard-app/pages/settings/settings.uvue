@@ -2,6 +2,7 @@
 	<view class="page">
 		<view class="icon-bar">
 			<view class="server-status" :class="serverOnline ? 'online' : 'offline'" @click="goServer">
+				<image class="server-icon" src="/static/server-settings.png" mode="aspectFit"></image>
 				<view class="server-dot"></view>
 			</view>
 		</view>
@@ -152,19 +153,25 @@
 		margin-bottom: 10px;
 	}
 	.server-status {
-		width: 34px;
 		height: 34px;
+		padding: 0 11px;
 		border-radius: 17px;
 		border: 1px solid #e3e3e3;
 		background-color: #ffffff;
+		flex-direction: row;
 		align-items: center;
 		justify-content: center;
 	}
+	.server-icon {
+		width: 17px;
+		height: 17px;
+	}
 	.server-dot {
-		width: 10px;
-		height: 10px;
-		border-radius: 5px;
+		width: 8px;
+		height: 8px;
+		border-radius: 4px;
 		background-color: #d33;
+		margin-left: 6px;
 	}
 	.server-status.online .server-dot {
 		background-color: #16a34a;
