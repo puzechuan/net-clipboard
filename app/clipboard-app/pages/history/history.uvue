@@ -101,6 +101,17 @@
 		}
 	}
 
+	// #ifdef H5
+	// 蒸汽模式 H5 的 scroll-view 不支持下拉刷新，H5 走页面级下拉
+	onPullDownRefresh(async () => {
+		try {
+			await load(true, true);
+		} finally {
+			uni.stopPullDownRefresh();
+		}
+	});
+	// #endif
+
 	async function copy(item) {
 		const ok = await writeLocalClipboard(item.content);
 		uni.showToast({ title: ok ? "已复制" : "复制失败", icon: ok ? "success" : "none" });
