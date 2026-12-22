@@ -65,9 +65,18 @@ function charLabel(content) {
 	return `${String(content || "").length} 字`;
 }
 
+function currentDevice() {
+	return state.devices.find((d) => d.current) || null;
+}
+
 function currentDeviceName() {
-	const current = state.devices.find((d) => d.current);
-	return current?.device || "网页端";
+	return currentDevice()?.device || "网页端";
+}
+
+// 只有选中当前登录设备时才允许添加内容，其他设备仅供查看
+function isCurrentSelected() {
+	const cur = currentDevice();
+	return !!cur && state.selectedDevice === cur.device;
 }
 
 function rememberDevice(device) {
@@ -90,7 +99,9 @@ function savedDevice() {
 function pickDefaultDevice() {
 	const saved = savedDevice();
 	if (saved && state.devices.some((d) => d.device === saved)) return saved;
-	// 优先选择手机 App 设备，避免默认停在当前浏览器设备上看到空列表
+	// 默认选中当前登录设备：只有当前设备可以添加内容
+	const cur = currentDevice();
+	if (cur) return cur.device;
 	const appDevice = state.devices.find((d) => d.client === "app");
 	if (appDevice) return appDevice.device;
 	return state.devices[0]?.device || "";
@@ -140,6 +151,15 @@ function renderHistory() {
 	const histFoot = $("#histFoot");
 	const composeFoot = $("#composeFoot");
 
+	// 添加类入口（新建 / 读取剪贴板）仅对当前登录设备开放
+	const canAdd = isCurrentSelected();
+	const newBtn = $("#newBtn");
+	const readBtn = $("#readClipBtn");
+	newBtn.disabled = !canAdd;
+	readBtn.disabled = !canAdd;
+	newBtn.title = canAdd ? "" : "只能向当前登录设备添加内容";
+	readBtn.title = canAdd ? "读取本机剪贴板并同步（也可按 Ctrl+V 粘贴）" : "只能向当前登录设备添加内容";
+
 	if (state.mode === "compose") {
 		title.textContent = "新建剪贴板";
 		meta.textContent = `来源：网页端 · ${currentDeviceName()}`;
@@ -159,11 +179,8 @@ function renderHistory() {
 	composeFoot.classList.add("hidden");
 
 	title.textContent = state.selectedDevice ? `${state.selectedDevice} 的剪贴板` : "剪贴板";
-	meta.textContent = state.selectedDevice
-		? state.hasMore
-			? `已加载 ${state.items.length} 条记录`
-			: `共 ${state.items.length} 条记录`
-		: "";
+	const countLabel = state.hasMore ? `已加载 ${state.items.length} 条记录` : `共 ${state.items.length} 条记录`;
+	meta.textContent = state.selectedDevice ? (canAdd ? countLabel : `${countLabel} · 仅查看`) : "";
 	$("#clearBtn").disabled = !state.selectedDevice;
 
 	if (!state.selectedDevice) {
@@ -364,6 +381,10 @@ function exportItem(item) {
 }
 
 function enterCompose() {
+	if (!isCurrentSelected()) {
+		toast("只能向当前登录设备添加内容，请先在左侧选择当前设备", "error");
+		return;
+	}
 	state.mode = "compose";
 	$("#composeInput").value = "";
 	renderHistory();
@@ -422,6 +443,10 @@ async function saveCompose() {
 // 按钮读取本机剪贴板：需要 HTTPS + 用户手势 + 浏览器授权
 async function readLocalClipboard() {
 	if (state.syncing) return;
+	if (!isCurrentSelected()) {
+		toast("只能向当前登录设备添加内容，请先在左侧选择当前设备", "error");
+		return;
+	}
 	if (!window.isSecureContext || !navigator.clipboard || typeof navigator.clipboard.readText !== "function") {
 		toast("当前环境不支持读取剪贴板，请直接按 Ctrl+V 粘贴", "error");
 		return;
@@ -520,6 +545,10 @@ document.addEventListener("paste", (event) => {
 	if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
 	const text = event.clipboardData ? event.clipboardData.getData("text/plain") : "";
 	if (!text || !text.trim()) return;
+	if (!isCurrentSelected()) {
+		toast("只能向当前登录设备添加内容，请先在左侧选择当前设备", "error");
+		return;
+	}
 	event.preventDefault();
 	if (text.length > state.maxContentLength) {
 		toast(`内容超过上限 ${state.maxContentLength.toLocaleString()} 字符`, "error");
