@@ -1,0 +1,203 @@
+<template>
+	<view class="page">
+		<view class="card">
+			<view class="tabs">
+				<view class="tab" :class="mode === 'login' ? 'active' : ''" @click="setMode('login')">
+					<text class="tab-text">登录</text>
+				</view>
+				<view class="tab" :class="mode === 'register' ? 'active' : ''" @click="setMode('register')">
+					<text class="tab-text">注册</text>
+				</view>
+			</view>
+
+			<view class="field">
+				<text class="label">服务器地址</text>
+				<input
+					class="input"
+					v-model="form.server"
+					placeholder="https://your-worker.workers.dev"
+					placeholder-class="placeholder"
+				/>
+			</view>
+
+			<view class="field">
+				<text class="label">用户名</text>
+				<input
+					class="input"
+					v-model="form.username"
+					placeholder="3-32 位字母、数字、_ 或 -"
+					placeholder-class="placeholder"
+				/>
+			</view>
+
+			<view class="field">
+				<text class="label">密码</text>
+				<input
+					class="input"
+					v-model="form.password"
+					:password="true"
+					placeholder="至少 8 位"
+					placeholder-class="placeholder"
+				/>
+			</view>
+
+			<view v-if="mode === 'register'" class="field">
+				<text class="label">确认密码</text>
+				<input
+					class="input"
+					v-model="form.confirm"
+					:password="true"
+					placeholder="再次输入密码"
+					placeholder-class="placeholder"
+				/>
+			</view>
+
+			<button class="btn primary block" :disabled="submitting" @click="submit">
+				<text>{{ submitting ? "请稍候…" : mode === "login" ? "登录" : "注册并登录" }}</text>
+			</button>
+
+			<text class="hint">登录后请到「设置」填写设备名称，便于在网页端区分来源。</text>
+		</view>
+	</view>
+</template>
+
+<script setup>
+	import {
+		getSettings,
+		updateSettings,
+		isLoggedIn,
+		login,
+		register,
+	} from "../../common/api.js";
+
+	const mode = ref("login");
+	const submitting = ref(false);
+	const form = ref({ server: "", username: "", password: "", confirm: "" });
+
+	onShow(() => {
+		const settings = getSettings();
+		form.value.server = settings.server;
+		if (isLoggedIn()) {
+			uni.switchTab({ url: "/pages/index/index" });
+		}
+	});
+
+	function setMode(value) {
+		mode.value = value;
+	}
+
+	async function submit() {
+		if (submitting.value) return;
+		const server = String(form.value.server || "").trim().replace(/\/+$/, "");
+		const username = String(form.value.username || "").trim();
+		const password = String(form.value.password || "");
+
+		if (server.length === 0) {
+			uni.showToast({ title: "请填写服务器地址", icon: "none" });
+			return;
+		}
+		if (username.length === 0 || password.length === 0) {
+			uni.showToast({ title: "请填写用户名和密码", icon: "none" });
+			return;
+		}
+		if (mode.value === "register" && password !== form.value.confirm) {
+			uni.showToast({ title: "两次输入的密码不一致", icon: "none" });
+			return;
+		}
+
+		updateSettings({ server: server });
+		submitting.value = true;
+		const res = mode.value === "login"
+			? await login(username, password)
+			: await register(username, password);
+		submitting.value = false;
+
+		if (res.ok && res.data) {
+			updateSettings({ token: res.data.token || "", username: username });
+			uni.showToast({ title: mode.value === "login" ? "登录成功" : "注册成功", icon: "success" });
+			uni.switchTab({ url: "/pages/index/index" });
+		} else {
+			uni.showToast({ title: res.error || (mode.value === "login" ? "登录失败" : "注册失败"), icon: "none" });
+		}
+	}
+</script>
+
+<style>
+	.page {
+		padding: 12px;
+	}
+	.card {
+		background-color: #ffffff;
+		border: 1px solid #e4e8f0;
+		border-radius: 12px;
+		padding: 14px;
+	}
+	.tabs {
+		flex-direction: row;
+		background-color: #f6f7fb;
+		border-radius: 8px;
+		padding: 3px;
+		margin-bottom: 16px;
+	}
+	.tab {
+		flex: 1;
+		align-items: center;
+		padding: 8px 0;
+		border-radius: 6px;
+	}
+	.tab.active {
+		background-color: #4f6ef7;
+	}
+	.tab-text {
+		font-size: 14px;
+		color: #4a5568;
+	}
+	.tab.active .tab-text {
+		color: #ffffff;
+		font-weight: 600;
+	}
+	.field {
+		margin-bottom: 14px;
+	}
+	.label {
+		display: block;
+		font-size: 13px;
+		font-weight: 600;
+		margin-bottom: 6px;
+	}
+	.input {
+		width: 100%;
+		background-color: #fbfcff;
+		border: 1px solid #e4e8f0;
+		border-radius: 8px;
+		padding: 10px 12px;
+		font-size: 14px;
+	}
+	.placeholder {
+		color: #a8b0bf;
+	}
+	.btn {
+		border-radius: 8px;
+		font-size: 14px;
+		padding: 10px 0;
+		border: 1px solid #e4e8f0;
+		background-color: #ffffff;
+		color: #1c2434;
+	}
+	.btn.primary {
+		background-color: #4f6ef7;
+		border-color: #4f6ef7;
+		color: #ffffff;
+	}
+	.btn.block {
+		width: 100%;
+	}
+	.hint {
+		display: block;
+		font-size: 11px;
+		color: #6b7688;
+		text-align: center;
+		margin-top: 10px;
+		line-height: 1.5;
+	}
+</style>

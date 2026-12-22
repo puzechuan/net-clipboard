@@ -1,0 +1,238 @@
+<template>
+	<view class="page">
+		<view class="card">
+			<view class="card-title">
+				<text class="title">同步剪贴板</text>
+				<text class="status">{{ statusText }}</text>
+			</view>
+
+			<view class="account-row">
+				<text class="account-text">账号：{{ username || "-" }}</text>
+				<text class="link" @click="goSettings">设置</text>
+			</view>
+
+			<view v-if="!loggedIn" class="empty">
+				<text>请先登录账号</text>
+				<button class="btn primary block" @click="goLogin"><text>去登录</text></button>
+			</view>
+
+			<view v-else>
+				<text class="label">当前剪贴板内容</text>
+				<view class="content-box">
+					<text v-if="localContent" class="content-text">{{ localContent }}</text>
+					<text v-else class="muted">剪贴板为空，或无法读取</text>
+				</view>
+
+				<button class="btn primary block" :disabled="sending || !localContent" @click="sync">
+					<text>{{ sending ? "同步中…" : "读取并推送" }}</text>
+				</button>
+				<text class="hint">推送后，网页端会自动显示内容</text>
+			</view>
+		</view>
+
+		<view class="card">
+			<view class="card-title">
+				<text class="title">最新同步</text>
+				<text class="link" @click="goHistory">查看全部</text>
+			</view>
+			<view v-if="latest" class="latest">
+				<text class="meta">{{ latest.device || latest.source }} · {{ timeAgo(latest.created_at) }}</text>
+				<view class="content-box small">
+					<text class="content-text">{{ latest.content }}</text>
+				</view>
+				<button class="btn block" @click="copyLatest"><text>复制到本机</text></button>
+			</view>
+			<view v-else class="empty"><text>暂无同步记录</text></view>
+		</view>
+	</view>
+</template>
+
+<script setup>
+	import {
+		getSettings,
+		isLoggedIn,
+		readLocalClipboard,
+		writeLocalClipboard,
+		pushClipboard,
+		getLatest,
+	} from "../../common/api.js";
+
+	const loggedIn = ref(false);
+	const username = ref("");
+	const localContent = ref("");
+	const latest = ref(null);
+	const sending = ref(false);
+	const statusText = ref("未连接");
+
+	function goLogin() {
+		uni.reLaunch({ url: "/pages/login/login" });
+	}
+	function goSettings() {
+		uni.navigateTo({ url: "/pages/settings/settings" });
+	}
+	function goHistory() {
+		uni.navigateTo({ url: "/pages/history/history" });
+	}
+
+	function timeAgo(iso) {
+		const diff = Date.now() - new Date(iso).getTime();
+		if (diff < 60000) return "刚刚";
+		if (diff < 3600000) return Math.floor(diff / 60000) + " 分钟前";
+		if (diff < 86400000) return Math.floor(diff / 3600000) + " 小时前";
+		return Math.floor(diff / 86400000) + " 天前";
+	}
+
+	async function loadLatest() {
+		const res = await getLatest();
+		if (res.ok) {
+			statusText.value = "已连接";
+			if (res.data && res.data.item) {
+				latest.value = res.data.item;
+			}
+		} else if (res.unauthorized) {
+			goLogin();
+		} else {
+			statusText.value = "连接失败";
+		}
+	}
+
+	onShow(async () => {
+		loggedIn.value = isLoggedIn();
+		username.value = getSettings().username;
+		if (!loggedIn.value) {
+			goLogin();
+			return;
+		}
+		localContent.value = await readLocalClipboard();
+		await loadLatest();
+	});
+
+	async function sync() {
+		if (!localContent.value || sending.value) return;
+		sending.value = true;
+		statusText.value = "同步中";
+		const clientId = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+		const res = await pushClipboard(localContent.value, "text/plain", clientId);
+		sending.value = false;
+		if (res.ok) {
+			const duplicate = res.data && res.data.duplicate;
+			uni.showToast({ title: duplicate ? "内容未变化" : "同步成功", icon: "success" });
+			await loadLatest();
+		} else if (res.unauthorized) {
+			goLogin();
+		} else {
+			statusText.value = "同步失败";
+			uni.showToast({ title: res.error || "同步失败", icon: "none" });
+		}
+	}
+
+	async function copyLatest() {
+		if (!latest.value) return;
+		const ok = await writeLocalClipboard(latest.value.content);
+		uni.showToast({ title: ok ? "已复制" : "复制失败", icon: ok ? "success" : "none" });
+	}
+</script>
+
+<style>
+	.page {
+		padding: 12px;
+	}
+	.card {
+		background-color: #ffffff;
+		border: 1px solid #e4e8f0;
+		border-radius: 12px;
+		padding: 14px;
+		margin-bottom: 12px;
+	}
+	.card-title {
+		flex-direction: row;
+		justify-content: space-between;
+		align-items: center;
+		margin-bottom: 10px;
+	}
+	.title {
+		font-size: 16px;
+		font-weight: 600;
+	}
+	.status {
+		font-size: 12px;
+		color: #6b7688;
+	}
+	.account-row {
+		flex-direction: row;
+		justify-content: space-between;
+		align-items: center;
+		margin-bottom: 12px;
+	}
+	.account-text {
+		font-size: 12px;
+		color: #6b7688;
+	}
+	.label {
+		font-size: 13px;
+		color: #6b7688;
+		margin-bottom: 6px;
+	}
+	.content-box {
+		background-color: #f8faff;
+		border: 1px solid #e4e8f0;
+		border-radius: 8px;
+		padding: 12px;
+		min-height: 80px;
+		margin-bottom: 10px;
+	}
+	.content-box.small {
+		min-height: 50px;
+	}
+	.content-text {
+		font-size: 14px;
+		line-height: 1.6;
+		word-break: break-all;
+	}
+	.muted {
+		font-size: 13px;
+		color: #6b7688;
+	}
+	.btn {
+		border-radius: 8px;
+		font-size: 14px;
+		padding: 10px 0;
+		border: 1px solid #e4e8f0;
+		background-color: #ffffff;
+		color: #1c2434;
+	}
+	.btn.primary {
+		background-color: #4f6ef7;
+		border-color: #4f6ef7;
+		color: #ffffff;
+	}
+	.btn.block {
+		width: 100%;
+	}
+	.hint {
+		font-size: 11px;
+		color: #6b7688;
+		text-align: center;
+		margin-top: 8px;
+	}
+	.empty {
+		align-items: center;
+		padding: 12px 0;
+	}
+	.empty text {
+		font-size: 13px;
+		color: #6b7688;
+	}
+	.link {
+		font-size: 12px;
+		color: #4f6ef7;
+	}
+	.meta {
+		font-size: 11px;
+		color: #6b7688;
+		margin-bottom: 6px;
+	}
+	.latest .btn {
+		margin-top: 8px;
+	}
+</style>

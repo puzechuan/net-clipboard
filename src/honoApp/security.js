@@ -1,0 +1,186 @@
+// 统一访问策略：会话 Cookie/令牌、公开路由白名单、登录校验中间件与页面放行
+// 会话存放在 D1 的 sessions 表（随机 token 只存 SHA-256 摘要），不依赖全局签名密钥。
+
+import { randomToken, sha256Hex } from "../crypto.js";
+import { fail, nowSeconds } from "./http.js";
+
+const COOKIE_NAME = "nc_session";
+const SESSION_MAX_AGE = 7 * 24 * 60 * 60; // 7 天
+
+// 白名单中的接口无需登录即可访问；其他 /api/* 接口统一要求登录。
+export const PUBLIC_ROUTES = [
+	{ method: "POST", pattern: /^\/api\/register$/ },
+	{ method: "POST", pattern: /^\/api\/login$/ },
+	{ method: "POST", pattern: /^\/api\/logout$/ },
+	{ method: "GET", pattern: /^\/api\/config$/ },
+	{ method: "GET", pattern: /^\/api\/health$/ },
+];
+
+// public/ 目录下的前端资源按类型分目录存放：
+//   public/html/*.html、public/js/*.js、public/css/*.css、public/api/*.js（前端 API 模块）
+// 页面路径保持友好别名（/、/login、/register），内部映射到 html/ 下的实际文件。
+export const PAGE_ASSETS = new Map([
+	["/", "/html/index.html"],
+	["/index.html", "/html/index.html"],
+	["/login", "/html/login.html"],
+	["/login.html", "/html/login.html"],
+	["/register", "/html/register.html"],
+	["/register.html", "/html/register.html"],
+]);
+
+const INDEX_PAGE_ASSET = "/html/index.html";
+
+// 登录后才能访问会跳走的页面：已登录用户不必再看登录/注册页
+const AUTH_PAGES = new Set(["/html/login.html", "/html/register.html"]);
+
+// 允许匿名访问的静态资源白名单。
+// /api/*.js 是前端 API 模块，与后端 /api/* JSON 接口通过 .js 后缀区分。
+export const PUBLIC_ASSET_ROUTES = [
+	/^\/html\/[A-Za-z0-9_-]+\.html$/,
+	/^\/js\/[A-Za-z0-9_-]+\.js$/,
+	/^\/api\/[A-Za-z0-9_-]+\.js$/,
+	/^\/css\/[A-Za-z0-9_-]+\.css$/,
+];
+
+export function isPublicAsset(pathname) {
+	return PUBLIC_ASSET_ROUTES.some((pattern) => pattern.test(pathname));
+}
+
+// 解析请求路径对应的静态资源路径；非白名单资源返回 null。
+export function resolveAssetPath(pathname) {
+	const page = PAGE_ASSETS.get(pathname);
+	if (page) return page;
+	return isPublicAsset(pathname) ? pathname : null;
+}
+
+function getCookie(request, name) {
+	const raw = request.headers.get("cookie");
+	if (!raw) return null;
+	for (const segment of raw.split(";")) {
+		const index = segment.indexOf("=");
+		if (index < 0) continue;
+		if (segment.slice(0, index).trim() === name) {
+			try {
+				return decodeURIComponent(segment.slice(index + 1).trim());
+			} catch {
+				return null;
+			}
+		}
+	}
+	return null;
+}
+
+function cookieOptions(request, maxAge) {
+	const secure = new URL(request.url).protocol === "https:" ? "Secure; " : "";
+	return `Path=/; HttpOnly; SameSite=Lax; ${secure}Max-Age=${maxAge}`;
+}
+
+// 会话凭证：浏览器走 HttpOnly Cookie；手机 App 走 Authorization: Bearer <token>
+function getSessionToken(request) {
+	const cookie = getCookie(request, COOKIE_NAME);
+	if (cookie) return { token: cookie, source: "cookie" };
+	const header = request.headers.get("authorization");
+	const match = /^Bearer\s+(.+)$/i.exec((header ?? "").trim());
+	if (match) return { token: match[1].trim(), source: "bearer" };
+	return { token: null, source: null };
+}
+
+export async function getSessionUserId(c) {
+	const { token } = getSessionToken(c.req.raw);
+	if (!token) return null;
+	const tokenHash = await sha256Hex(token);
+	const row = await c.env.DB.prepare(
+		"SELECT user_id FROM sessions WHERE token_hash = ? AND expires_at > ?",
+	)
+		.bind(tokenHash, nowSeconds())
+		.first();
+	return row ? row.user_id : null;
+}
+
+// 登录并写入会话 Cookie；返回原始 token 供 App 端使用
+export async function signIn(c, userId) {
+	const token = randomToken(32);
+	const tokenHash = await sha256Hex(token);
+	const now = nowSeconds();
+	// 顺手清理过期会话，避免表无限增长
+	await c.env.DB.prepare("DELETE FROM sessions WHERE expires_at <= ?").bind(now).run();
+	await c.env.DB.prepare(
+		"INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)",
+	)
+		.bind(tokenHash, userId, now + SESSION_MAX_AGE, now)
+		.run();
+	c.header(
+		"set-cookie",
+		`${COOKIE_NAME}=${token}; ${cookieOptions(c.req.raw, SESSION_MAX_AGE)}`,
+	);
+	return token;
+}
+
+// 退出登录：删除服务端会话并清空 Cookie（旧 token 立即失效）
+export async function signOut(c) {
+	const { token } = getSessionToken(c.req.raw);
+	if (token) {
+		const tokenHash = await sha256Hex(token);
+		await c.env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?")
+			.bind(tokenHash)
+			.run();
+	}
+	c.header("set-cookie", `${COOKIE_NAME}=; ${cookieOptions(c.req.raw, 0)}`);
+}
+
+export function isPublicRoute(method, pathname) {
+	return PUBLIC_ROUTES.some(
+		(rule) => rule.method === method && rule.pattern.test(pathname),
+	);
+}
+
+export async function accessPolicy(c, next) {
+	const pathname = new URL(c.req.url).pathname;
+	if (isPublicRoute(c.req.method, pathname)) return next();
+
+	const userId = await getSessionUserId(c);
+	if (!userId) return fail(c, 401, "请先登录");
+	c.set("userId", userId);
+	await next();
+}
+
+// 静态资源放行策略：命中白名单的 GET/HEAD 请求直接交给 ASSETS 绑定处理。
+export async function assetPolicy(c, next) {
+	const method = c.req.method;
+	if (method !== "GET" && method !== "HEAD") return next();
+	const pathname = new URL(c.req.url).pathname;
+	const assetPath = resolveAssetPath(pathname);
+	if (!assetPath) return next();
+
+	if (assetPath.endsWith(".html")) {
+		const userId = await getSessionUserId(c);
+		// 已登录用户访问登录/注册页时直接回到首页
+		if (AUTH_PAGES.has(assetPath)) {
+			if (userId) return redirectTo(c, "/");
+			return serveAsset(c, assetPath);
+		}
+		// 首页需要登录，未登录时跳转登录页并带上返回路径
+		if (assetPath === INDEX_PAGE_ASSET && !userId) {
+			return redirectTo(c, `/login?next=${encodeURIComponent(pathname)}`);
+		}
+	}
+
+	return serveAsset(c, assetPath);
+}
+
+function redirectTo(c, pathname) {
+	return Response.redirect(new URL(pathname, c.req.url).toString(), 302);
+}
+
+// 把请求重写到实际静态资源路径后交给 ASSETS 绑定。
+function serveAsset(c, assetPath) {
+	const url = new URL(c.req.url);
+	url.pathname = assetPath;
+	url.search = "";
+	return c.env.ASSETS.fetch(
+		new Request(url.toString(), {
+			method: c.req.method,
+			headers: c.req.raw.headers,
+		}),
+	);
+}

@@ -6,11 +6,17 @@
     "deploy": "wrangler deploy",
     "dev": "wrangler dev",
     "start": "wrangler dev",
+    "db:local": "wrangler d1 migrations apply net-clipboard-db --local",
+    "db:remote": "wrangler d1 migrations apply net-clipboard-db --remote",
     "test": "vitest"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.4.3",
+    "vite": "^8.4.5",
     "vitest": "~5.0.3",
     "wrangler": "^4.176.0"
+  },
+  "dependencies": {
+    "hono": "^4.13.27"
   }
 }

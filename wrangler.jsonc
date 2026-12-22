@@ -10,13 +10,24 @@
 	"compatibility_flags": [
 		"global_fetch_strictly_public"
 	],
-	"assets": {
-		// The path to the directory containing the `index.html` file to be served at `/`
-		"directory": "./public"
+	"vars": {
+		// 单条剪贴板内容长度上限（字符）
+		"MAX_CONTENT_LENGTH": "100000",
+		// PBKDF2 迭代次数（哈希串中会记录当时的值）
+		"PASSWORD_ITERATIONS": "60000"
 	},
-	// D1 stores clipboard entries. Local dev/test use an auto-created local database.
-	// Before deploying: run `npx wrangler d1 create net-clipboard` and replace the
-	// placeholder database_id below with the real UUID printed by that command.
+	"assets": {
+		// 静态资源根目录：html/、js/、css/、api/ 分目录存放
+		"directory": "./public",
+		// 让静态资源请求先经过 Worker，由 security.js 的白名单通过 ASSETS 放行
+		"binding": "ASSETS",
+		"run_worker_first": true,
+		// 关闭自动 html 处理：/html/index.html 直接命中文件，不产生 307 重定向
+		"html_handling": "none"
+	},
+	// D1 存用户、会话与剪贴板数据。
+	// 本地：npm run db:local；远端：npm run db:remote（需先创建 net-clipboard-db 并配置 database_id）。
+	// 无需任何 Secret：会话为存于 D1 的随机 token（仅保存其 SHA-256 摘要）。
 	"d1_databases": [
 		{
 			"binding": "DB",

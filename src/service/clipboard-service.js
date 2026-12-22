@@ -1,0 +1,172 @@
+// 剪贴板服务：手机端推送、网页端读取最新/历史、删除与清空（按登录用户隔离）
+
+import { fail, failFromError, parsePositiveInt, publicClip, readJson } from "../honoApp/http.js";
+import { maxContentLength } from "./config-service.js";
+
+const DEFAULT_HISTORY_LIMIT = 20;
+const MAX_HISTORY_LIMIT = 100;
+const IDEMPOTENCY_WINDOW_MS = 5 * 60 * 1000;
+const CONTENT_TYPE_LENGTH = 100;
+const SOURCE_LENGTH = 50;
+const DEVICE_LENGTH = 100;
+const CLIENT_ID_LENGTH = 100;
+
+const SELECT_COLUMNS = `
+	id,
+	content,
+	content_type,
+	source,
+	device,
+	client_id,
+	created_at
+`;
+
+function businessError(status, message) {
+	const error = new Error(message);
+	error.status = status;
+	return error;
+}
+
+function parsePushPayload(body, maxLength) {
+	if (!body || typeof body !== "object" || Array.isArray(body)) {
+		throw businessError(400, "请求体必须是 JSON 对象");
+	}
+	if (typeof body.content !== "string" || body.content.length === 0) {
+		throw businessError(400, "字段 content 必填且必须是非空字符串");
+	}
+	if (body.content.length > maxLength) {
+		throw businessError(400, `字段 content 超过 ${maxLength} 字符上限`);
+	}
+
+	const optional = (value, max) => {
+		if (value === undefined || value === null || value === "") return null;
+		if (typeof value !== "string" || value.length > max) return undefined;
+		return value;
+	};
+
+	const contentType = optional(body.contentType, CONTENT_TYPE_LENGTH) ?? "text/plain";
+	const source = optional(body.source, SOURCE_LENGTH) ?? "phone";
+	const device = optional(body.device, DEVICE_LENGTH);
+	const clientId = optional(body.clientId, CLIENT_ID_LENGTH);
+	if (device === undefined || clientId === undefined) {
+		throw businessError(400, "可选字段类型错误或长度超出上限");
+	}
+
+	return { content: body.content, contentType, source, device, clientId };
+}
+
+async function getLatest(db, userId) {
+	const { results } = await db
+		.prepare(`SELECT ${SELECT_COLUMNS} FROM clipboard WHERE user_id = ? ORDER BY id DESC LIMIT 1`)
+		.bind(userId)
+		.all();
+	return results[0] ?? null;
+}
+
+async function getHistory(db, userId, limit, before) {
+	const sql = before
+		? `SELECT ${SELECT_COLUMNS} FROM clipboard WHERE user_id = ? AND id < ? ORDER BY id DESC LIMIT ?`
+		: `SELECT ${SELECT_COLUMNS} FROM clipboard WHERE user_id = ? ORDER BY id DESC LIMIT ?`;
+	const statement = before
+		? db.prepare(sql).bind(userId, before, limit + 1)
+		: db.prepare(sql).bind(userId, limit + 1);
+	const { results } = await statement.all();
+	return {
+		items: results.slice(0, limit),
+		hasMore: results.length > limit,
+	};
+}
+
+async function pushEntry(db, userId, payload) {
+	if (payload.clientId) {
+		const since = new Date(Date.now() - IDEMPOTENCY_WINDOW_MS).toISOString();
+		const existing = await db
+			.prepare(
+				`SELECT ${SELECT_COLUMNS} FROM clipboard
+				 WHERE user_id = ? AND client_id = ? AND created_at >= ?
+				 ORDER BY id DESC LIMIT 1`,
+			)
+			.bind(userId, payload.clientId, since)
+			.first();
+		if (existing) return { item: existing, duplicate: true };
+	}
+
+	const createdAt = new Date().toISOString();
+	const { meta } = await db
+		.prepare(
+			`INSERT INTO clipboard (user_id, content, content_type, source, device, client_id, created_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		)
+		.bind(
+			userId,
+			payload.content,
+			payload.contentType,
+			payload.source,
+			payload.device,
+			payload.clientId,
+			createdAt,
+		)
+		.run();
+
+	const item = await db
+		.prepare(`SELECT ${SELECT_COLUMNS} FROM clipboard WHERE id = ? AND user_id = ?`)
+		.bind(meta?.last_row_id, userId)
+		.first();
+	return { item, duplicate: false };
+}
+
+async function deleteEntries(db, userId, id) {
+	if (id !== null) {
+		const info = await db
+			.prepare("DELETE FROM clipboard WHERE id = ? AND user_id = ?")
+			.bind(id, userId)
+			.run();
+		return info.meta?.changes ?? 0;
+	}
+	const info = await db.prepare("DELETE FROM clipboard WHERE user_id = ?").bind(userId).run();
+	return info.meta?.changes ?? 0;
+}
+
+export function registerClipboardService(api) {
+	// 推送一条剪贴板内容（手机端调用）
+	api.post("/clipboard", async (c) => {
+		try {
+			const body = await readJson(c);
+			const payload = parsePushPayload(body, maxContentLength(c.env));
+			const { item, duplicate } = await pushEntry(c.env.DB, c.get("userId"), payload);
+			return c.json({ item: publicClip(item), duplicate }, duplicate ? 200 : 201);
+		} catch (error) {
+			return failFromError(c, error);
+		}
+	});
+
+	// 读取最新一条；?after=<id> 用于低成本轮询
+	api.get("/clipboard", async (c) => {
+		const after = parsePositiveInt(c.req.query("after"));
+		if (after === undefined) return fail(c, 400, "查询参数 after 必须为正整数");
+		const item = await getLatest(c.env.DB, c.get("userId"));
+		const unchanged = after !== null && item !== null && item.id <= after;
+		return c.json({ item: item ? publicClip(item) : null, unchanged });
+	});
+
+	// 历史记录：?limit=1..100&before=<id>
+	api.get("/clipboard/history", async (c) => {
+		const rawLimit = c.req.query("limit");
+		const limit = rawLimit === undefined ? DEFAULT_HISTORY_LIMIT : Number(rawLimit);
+		if (!Number.isInteger(limit) || limit < 1 || limit > MAX_HISTORY_LIMIT) {
+			return fail(c, 400, `查询参数 limit 必须为 1-${MAX_HISTORY_LIMIT} 的整数`);
+		}
+		const before = parsePositiveInt(c.req.query("before"));
+		if (before === undefined) return fail(c, 400, "查询参数 before 必须为正整数");
+		const { items, hasMore } = await getHistory(c.env.DB, c.get("userId"), limit, before);
+		return c.json({ items: items.map(publicClip), hasMore });
+	});
+
+	// 删除单条（?id=）或清空全部
+	api.delete("/clipboard", async (c) => {
+		const id = parsePositiveInt(c.req.query("id"));
+		if (id === undefined) return fail(c, 400, "查询参数 id 必须为正整数");
+		const deleted = await deleteEntries(c.env.DB, c.get("userId"), id);
+		return c.json({ deleted });
+	});
+}

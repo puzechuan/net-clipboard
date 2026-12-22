@@ -1,0 +1,191 @@
+<template>
+	<view class="page">
+		<view class="card">
+			<view class="account-row">
+				<text class="account-label">当前账号</text>
+				<text class="account-value">{{ username || "未登录" }}</text>
+			</view>
+
+			<view class="field">
+				<text class="label">服务器地址</text>
+				<input
+					class="input"
+					v-model="form.server"
+					placeholder="https://your-worker.workers.dev"
+					placeholder-class="placeholder"
+				/>
+				<text class="hint">后端 Worker 的根地址，不要在末尾加 /</text>
+			</view>
+
+			<view class="field">
+				<text class="label">设备名称（可选）</text>
+				<input
+					class="input"
+					v-model="form.device"
+					placeholder="例如：我的安卓手机"
+					placeholder-class="placeholder"
+				/>
+				<text class="hint">会显示在网页端历史记录中</text>
+			</view>
+
+			<button class="btn primary block" @click="save"><text>保存设置</text></button>
+			<button class="btn block" @click="testConnection"><text>测试连接</text></button>
+			<button v-if="loggedIn" class="btn danger block" @click="doLogout"><text>退出登录</text></button>
+			<button v-if="!loggedIn" class="btn block" @click="goLogin"><text>去登录</text></button>
+		</view>
+
+		<view class="card about">
+			<text class="label">说明</text>
+			<text class="hint">账号登录状态与服务器地址仅保存在本机。退出登录会清除本机登录状态，再次同步需要重新登录。</text>
+		</view>
+	</view>
+</template>
+
+<script setup>
+	import {
+		getSettings,
+		updateSettings,
+		isLoggedIn,
+		getMe,
+		logout,
+		clearSession,
+	} from "../../common/api.js";
+
+	const form = ref({ server: "", device: "" });
+	const username = ref("");
+	const loggedIn = ref(false);
+
+	onShow(() => {
+		const settings = getSettings();
+		form.value = { server: settings.server, device: settings.device };
+		username.value = settings.username;
+		loggedIn.value = isLoggedIn();
+	});
+
+	function persist() {
+		const server = String(form.value.server || "").trim().replace(/\/+$/, "");
+		if (!server) {
+			uni.showToast({ title: "请填写服务器地址", icon: "none" });
+			return null;
+		}
+		const saved = updateSettings({ server: server, device: String(form.value.device || "").trim() });
+		form.value = { server: saved.server, device: saved.device };
+		return saved;
+	}
+
+	function save() {
+		if (!persist()) return;
+		uni.showToast({ title: "已保存", icon: "success" });
+	}
+
+	async function testConnection() {
+		if (!persist()) return;
+		if (!isLoggedIn()) {
+			uni.showToast({ title: "请先登录账号", icon: "none" });
+			return;
+		}
+		const res = await getMe();
+		if (res.ok && res.data && res.data.user) {
+			loggedIn.value = true;
+			username.value = res.data.user.username;
+			uni.showToast({ title: "连接成功", icon: "success" });
+		} else if (res.unauthorized) {
+			loggedIn.value = false;
+			username.value = "";
+			uni.showToast({ title: "登录已失效，请重新登录", icon: "none" });
+		} else {
+			uni.showToast({ title: res.error || "连接失败", icon: "none" });
+		}
+	}
+
+	async function doLogout() {
+		await logout();
+		clearSession();
+		loggedIn.value = false;
+		username.value = "";
+		uni.reLaunch({ url: "/pages/login/login" });
+	}
+
+	function goLogin() {
+		uni.reLaunch({ url: "/pages/login/login" });
+	}
+</script>
+
+<style>
+	.page {
+		padding: 12px;
+	}
+	.card {
+		background-color: #ffffff;
+		border: 1px solid #e4e8f0;
+		border-radius: 12px;
+		padding: 14px;
+		margin-bottom: 12px;
+	}
+	.account-row {
+		flex-direction: row;
+		justify-content: space-between;
+		align-items: center;
+		padding-bottom: 12px;
+		margin-bottom: 14px;
+		border-bottom: 1px solid #eef0f5;
+	}
+	.account-label {
+		font-size: 13px;
+		color: #6b7688;
+	}
+	.account-value {
+		font-size: 14px;
+		font-weight: 600;
+	}
+	.field {
+		margin-bottom: 14px;
+	}
+	.label {
+		display: block;
+		font-size: 13px;
+		font-weight: 600;
+		margin-bottom: 6px;
+	}
+	.input {
+		width: 100%;
+		background-color: #fbfcff;
+		border: 1px solid #e4e8f0;
+		border-radius: 8px;
+		padding: 10px 12px;
+		font-size: 14px;
+	}
+	.hint {
+		display: block;
+		font-size: 11px;
+		color: #6b7688;
+		margin-top: 5px;
+		line-height: 1.5;
+	}
+	.placeholder {
+		color: #a8b0bf;
+	}
+	.btn {
+		border-radius: 8px;
+		font-size: 14px;
+		padding: 10px 0;
+		border: 1px solid #e4e8f0;
+		background-color: #ffffff;
+		color: #1c2434;
+		margin-top: 6px;
+	}
+	.btn.primary {
+		background-color: #4f6ef7;
+		border-color: #4f6ef7;
+		color: #ffffff;
+	}
+	.btn.danger {
+		color: #e05260;
+	}
+	.btn.block {
+		width: 100%;
+	}
+	.about .label {
+		margin-bottom: 4px;
+	}
+</style>

@@ -1,0 +1,168 @@
+// 手机端 API 封装：用户登录 + 剪贴板同步（uni-app x 蒸汽模式，使用 JS）
+// 登录后后端返回会话 token，本机保存后通过 Authorization: Bearer 发送。
+// 所有请求带 X-Client: app，后端据此在登录响应里返回 token（网页端只走 Cookie）。
+
+const SETTINGS_KEY = "net_clipboard_settings";
+
+function defaultSettings() {
+	return { server: "", device: "", token: "", username: "" };
+}
+
+export function getSettings() {
+	try {
+		const raw = uni.getStorageSync(SETTINGS_KEY);
+		if (raw) {
+			const parsed = JSON.parse(raw);
+			return {
+				server: String(parsed.server || "").replace(/\/+$/, ""),
+				device: String(parsed.device || ""),
+				token: String(parsed.token || ""),
+				username: String(parsed.username || ""),
+			};
+		}
+	} catch (e) {
+		console.warn("读取设置失败", e);
+	}
+	return defaultSettings();
+}
+
+export function updateSettings(patch) {
+	const next = { ...getSettings(), ...patch };
+	next.server = String(next.server || "").trim().replace(/\/+$/, "");
+	uni.setStorageSync(SETTINGS_KEY, JSON.stringify(next));
+	return next;
+}
+
+export function clearSession() {
+	return updateSettings({ token: "", username: "" });
+}
+
+export function isLoggedIn() {
+	const s = getSettings();
+	return s.server.length > 0 && s.token.length > 0;
+}
+
+// uni-app x 的 uni.request 在 App 端可能把 data 作为字符串返回，需兼容解析
+function parseBody(data) {
+	if (data == null) return null;
+	if (typeof data === "object") return data;
+	try {
+		return JSON.parse(data);
+	} catch (e) {
+		return null;
+	}
+}
+
+function request(path, options) {
+	const opts = options || {};
+	return new Promise((resolve) => {
+		const settings = getSettings();
+		if (!settings.server) {
+			resolve({ ok: false, error: "请先填写服务器地址", status: 0, unauthorized: false });
+			return;
+		}
+		const header = {
+			"Content-Type": "application/json",
+			"X-Client": "app",
+		};
+		if (settings.token) header.Authorization = "Bearer " + settings.token;
+
+		uni.request({
+			url: settings.server + path,
+			method: opts.method || "GET",
+			data: opts.data,
+			header: header,
+			timeout: 15000,
+			success: (res) => {
+				const body = parseBody(res.data);
+				if (res.statusCode >= 200 && res.statusCode < 300) {
+					resolve({ ok: true, data: body });
+					return;
+				}
+				const message = body && typeof body.error === "string"
+					? body.error
+					: "请求失败 (" + res.statusCode + ")";
+				const unauthorized = res.statusCode === 401;
+				if (unauthorized && settings.token) clearSession();
+				resolve({ ok: false, error: message, status: res.statusCode, unauthorized: unauthorized });
+			},
+			fail: (err) => {
+				resolve({ ok: false, error: (err && err.errMsg) || "网络请求失败", status: 0, unauthorized: false });
+			},
+		});
+	});
+}
+
+export function login(username, password) {
+	return request("/api/login", { method: "POST", data: { username: username, password: password } });
+}
+
+export function register(username, password) {
+	return request("/api/register", { method: "POST", data: { username: username, password: password } });
+}
+
+export function logout() {
+	return request("/api/logout", { method: "POST" });
+}
+
+export function getMe() {
+	return request("/api/me");
+}
+
+export function getConfig() {
+	return request("/api/config");
+}
+
+// 推送剪贴板内容；clientId 用于 5 分钟内幂等去重
+export function pushClipboard(content, contentType, clientId) {
+	const settings = getSettings();
+	return request("/api/clipboard", {
+		method: "POST",
+		data: {
+			content: content,
+			contentType: contentType || "text/plain",
+			source: "phone",
+			device: settings.device || undefined,
+			clientId: clientId || undefined,
+		},
+	});
+}
+
+export function getLatest(after) {
+	const query = after ? "?after=" + after : "";
+	return request("/api/clipboard" + query);
+}
+
+export function getHistory(limit, before) {
+	const size = limit || 20;
+	const query = "?limit=" + size + (before ? "&before=" + before : "");
+	return request("/api/clipboard/history" + query);
+}
+
+export function deleteItem(id) {
+	return request("/api/clipboard?id=" + id, { method: "DELETE" });
+}
+
+export function clearAll() {
+	return request("/api/clipboard", { method: "DELETE" });
+}
+
+export function readLocalClipboard() {
+	return new Promise((resolve) => {
+		uni.getClipboardData({
+			success: (res) => resolve(res.data || ""),
+			fail: () => resolve(""),
+		});
+	});
+}
+
+export function writeLocalClipboard(content) {
+	return new Promise((resolve) => {
+		uni.setClipboardData({
+			data: content,
+			showToast: false,
+			success: () => resolve(true),
+			fail: () => resolve(false),
+		});
+	});
+}
