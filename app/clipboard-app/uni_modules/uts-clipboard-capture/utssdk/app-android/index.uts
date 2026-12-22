@@ -15,37 +15,35 @@ import {
 
 const SERVICE_SUFFIX = "uts.sdk.modules.utsClipboardCapture.ClipboardCaptureService"
 
-function appContext() {
-	return UTSAndroid.getAppContext()
-}
-
+// 注意：UTS 对未声明返回类型的函数会推断为 Unit，因此这里直接内联
+// UTSAndroid.getAppContext()，不要抽成无返回类型的辅助函数。
 export const configure: Configure = function (enabled: boolean): void {
-	const ctx = appContext()
+	const ctx = UTSAndroid.getAppContext()
 	if (ctx == null) return
 	CaptureStore.setEnabled(ctx, enabled)
 }
 
 export const drainPending: DrainPending = function (): Array<string> {
-	const ctx = appContext()
+	const ctx = UTSAndroid.getAppContext()
 	if (ctx == null) return []
 	const native = CaptureStore.drain(ctx)
 	return Array.fromNative(native)
 }
 
 export const requeuePending: RequeuePending = function (text: string): void {
-	const ctx = appContext()
+	const ctx = UTSAndroid.getAppContext()
 	if (ctx == null) return
 	CaptureStore.requeue(ctx, text)
 }
 
 export const markLocalWrite: MarkLocalWrite = function (text: string): void {
-	const ctx = appContext()
+	const ctx = UTSAndroid.getAppContext()
 	if (ctx == null) return
 	CaptureStore.markLocalWrite(ctx, text)
 }
 
 export const isAccessibilityEnabled: IsAccessibilityEnabled = function (): boolean {
-	const ctx = appContext()
+	const ctx = UTSAndroid.getAppContext()
 	if (ctx == null) return false
 	try {
 		const enabled = Settings.Secure.getInt(ctx.getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, 0)
@@ -58,7 +56,7 @@ export const isAccessibilityEnabled: IsAccessibilityEnabled = function (): boole
 }
 
 export const openAccessibilitySettings: OpenAccessibilitySettings = function (): void {
-	const ctx = appContext()
+	const ctx = UTSAndroid.getAppContext()
 	if (ctx == null) return
 	const intent = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
 	intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
