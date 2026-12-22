@@ -51,15 +51,21 @@
 		"list": [
 			{
 				"pagePath": "pages/index/index",
-				"text": "同步"
+				"text": "同步",
+				"iconPath": "static/tabbar/sync.png",
+				"selectedIconPath": "static/tabbar/sync-active.png"
 			},
 			{
 				"pagePath": "pages/history/history",
-				"text": "历史"
+				"text": "历史",
+				"iconPath": "static/tabbar/history.png",
+				"selectedIconPath": "static/tabbar/history-active.png"
 			},
 			{
 				"pagePath": "pages/settings/settings",
-				"text": "设置"
+				"text": "设置",
+				"iconPath": "static/tabbar/settings.png",
+				"selectedIconPath": "static/tabbar/settings-active.png"
 			}
 		]
 	},
