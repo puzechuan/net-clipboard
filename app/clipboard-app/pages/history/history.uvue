@@ -7,12 +7,12 @@
 
 		<view v-else>
 			<view class="toolbar">
-				<button class="btn icon-btn" @click="load(true)">
+				<view class="btn icon-btn" @click="load(true)">
 					<image class="toolbar-icon" src="/static/icons/refresh.png" mode="aspectFit"></image>
-				</button>
-				<button class="btn icon-btn" @click="clearAllItems">
+				</view>
+				<view class="btn icon-btn" @click="clearAllItems">
 					<image class="toolbar-icon" src="/static/icons/trash.png" mode="aspectFit"></image>
-				</button>
+				</view>
 			</view>
 
 			<view v-if="items.length === 0 && !loading" class="empty"><text>暂无历史记录</text></view>
