@@ -9,7 +9,16 @@
 		{
 			"path": "pages/history/history",
 			"style": {
-				"navigationBarTitleText": "历史记录"
+				"navigationBarTitleText": "历史记录",
+				"enablePullDownRefresh": true,
+				"backgroundTextStyle": "dark",
+				"h5": {
+					"pullToRefresh": {
+						"support": true,
+						"type": "circle",
+						"color": "#111111"
+					}
+				}
 			}
 		},
 		{

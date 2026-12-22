@@ -6,17 +6,7 @@
 		</view>
 
 		<view v-else>
-			<view class="toolbar">
-				<view class="btn icon-btn" @click="refresh">
-					<image class="toolbar-icon" src="/static/icons/refresh.png" mode="aspectFit"></image>
-				</view>
-				<view class="toolbar-spacer"></view>
-				<view class="btn icon-btn" @click="clearAllItems">
-					<image class="toolbar-icon" src="/static/icons/trash.png" mode="aspectFit"></image>
-				</view>
-			</view>
-
-			<view v-if="items.length === 0 && !loading" class="empty"><text>暂无历史记录</text></view>
+			<view v-if="items.length === 0 && !loading" class="empty"><text>暂无历史记录，下拉可刷新</text></view>
 
 			<view v-for="item in items" :key="item.id" class="card">
 				<view class="meta">
@@ -32,6 +22,10 @@
 
 			<button v-if="hasMore" class="btn block" :disabled="loading" @click="load(false)">
 				<text class="btn-text">{{ loading ? "加载中…" : "加载更多" }}</text>
+			</button>
+
+			<button class="btn danger block delete-all" @click="clearAllItems">
+				<text class="btn-text danger-text">全部删除</text>
 			</button>
 		</view>
 	</view>
@@ -61,10 +55,6 @@
 		if (diff < 3600000) return Math.floor(diff / 60000) + " 分钟前";
 		if (diff < 86400000) return Math.floor(diff / 3600000) + " 小时前";
 		return Math.floor(diff / 86400000) + " 天前";
-	}
-
-	function refresh() {
-		load(true, true);
 	}
 
 	async function load(reset, manual = false) {
@@ -123,6 +113,14 @@
 		});
 	}
 
+	onPullDownRefresh(async () => {
+		try {
+			await load(true, true);
+		} finally {
+			uni.stopPullDownRefresh();
+		}
+	});
+
 	onShow(() => {
 		loggedIn.value = isLoggedIn();
 		if (!loggedIn.value) {
@@ -136,20 +134,6 @@
 <style>
 	.page {
 		padding: 14px;
-	}
-	.toolbar {
-		flex-direction: row;
-		align-items: center;
-		justify-content: flex-end;
-		margin-bottom: 12px;
-	}
-	.toolbar-spacer {
-		width: 12px;
-		height: 1px;
-	}
-	.toolbar-icon {
-		width: 22px;
-		height: 22px;
 	}
 	.card {
 		background-color: #ffffff;
@@ -220,18 +204,16 @@
 	.btn.block {
 		width: 100%;
 	}
-	.icon-btn {
-		display: flex;
-		flex-direction: row;
-		align-items: center;
-		justify-content: center;
-		flex-grow: 0;
-		flex-shrink: 0;
-		width: 46px;
-		height: 42px;
-		padding: 0;
-		border-radius: 14px;
-		line-height: 1;
+	.btn.danger {
+		background-color: #ffffff;
+		border-color: #d33;
+		color: #d33;
+	}
+	.danger-text {
+		color: #d33;
+	}
+	.delete-all {
+		margin-top: 16px;
 	}
 	.empty {
 		align-items: center;
