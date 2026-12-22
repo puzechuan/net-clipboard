@@ -13,7 +13,6 @@
 
 				<view v-for="item in items" :key="item.id" class="card">
 					<view class="meta">
-						<text class="badge">{{ item.content_type }}</text>
 						<text class="meta-text">{{ item.device || item.source }} · {{ timeAgo(item.created_at) }}</text>
 					</view>
 					<text class="content-text">{{ item.content }}</text>
@@ -181,15 +180,6 @@
 		flex-direction: row;
 		align-items: center;
 		margin-bottom: 8px;
-	}
-	.badge {
-		font-size: 11px;
-		color: #0b0b0b;
-		background-color: #f6f6f6;
-		border: 1px solid #e3e3e3;
-		border-radius: 6px;
-		padding: 2px 8px;
-		margin-right: 8px;
 	}
 	.meta-text {
 		font-size: 11px;
