@@ -113,8 +113,10 @@
 		const res = await pushClipboard(localContent.value, "text/plain", clientId);
 		sending.value = false;
 		if (res.ok) {
-			uni.showToast({ title: "同步成功", icon: "success", duration: 2500 });
-			showSyncHint("同步成功");
+			const duplicate = !!(res.data && res.data.duplicate);
+			const message = duplicate ? "内容已存在，未重复上传" : "同步成功";
+			uni.showToast({ title: message, icon: "success", duration: 2500 });
+			showSyncHint(message);
 			await loadLatest();
 		} else if (res.unauthorized) {
 			// api.js 已统一提示「登录已过期」并跳转登录页

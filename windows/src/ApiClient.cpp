@@ -29,7 +29,8 @@ void ApiClient::request(const QString &method, const QString &path, const QUrlQu
 	if (!query.isEmpty()) url.setQuery(query);
 
 	QNetworkRequest req(url);
-	req.setRawHeader("X-Client", "app");
+	// 桌面端使用独立的 desktop 客户端类型，避免被识别为手机 App
+	req.setRawHeader("X-Client", "desktop");
 	req.setRawHeader("Accept", "application/json");
 	if (!m_token.isEmpty()) req.setRawHeader("Authorization", "Bearer " + m_token.toUtf8());
 	if (!body.isEmpty()) req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
@@ -116,6 +117,17 @@ void ApiClient::resetPassword(const QString &email, const QString &code, const Q
 			cb);
 }
 
+void ApiClient::sendChangePasswordCode(Callback cb) {
+	request(QStringLiteral("POST"), QStringLiteral("/api/me/password/code"), {}, {}, cb);
+}
+
+void ApiClient::changePassword(const QString &code, const QString &newPassword, Callback cb) {
+	request(QStringLiteral("POST"), QStringLiteral("/api/me/password"), {},
+			jsonBytes({{QStringLiteral("code"), code},
+					  {QStringLiteral("newPassword"), newPassword}}),
+			cb);
+}
+
 void ApiClient::logout(Callback cb) {
 	request(QStringLiteral("POST"), QStringLiteral("/api/logout"), {}, {}, cb);
 }
@@ -126,6 +138,22 @@ void ApiClient::getMe(Callback cb) {
 
 void ApiClient::getDevices(Callback cb) {
 	request(QStringLiteral("GET"), QStringLiteral("/api/clipboard/devices"), {}, {}, cb);
+}
+
+void ApiClient::getSessions(int page, int pageSize, Callback cb) {
+	QUrlQuery query;
+	query.addQueryItem(QStringLiteral("page"), QString::number(page < 1 ? 1 : page));
+	query.addQueryItem(QStringLiteral("page_size"), QString::number(pageSize < 1 ? 10 : pageSize));
+	request(QStringLiteral("GET"), QStringLiteral("/api/console/sessions"), query, {}, cb);
+}
+
+void ApiClient::revokeSession(const QString &sessionId, Callback cb) {
+	request(QStringLiteral("DELETE"),
+			QStringLiteral("/api/console/sessions/") + sessionId, {}, {}, cb);
+}
+
+void ApiClient::revokeOtherSessions(Callback cb) {
+	request(QStringLiteral("DELETE"), QStringLiteral("/api/console/sessions"), {}, {}, cb);
 }
 
 void ApiClient::getLatest(qint64 after, Callback cb) {

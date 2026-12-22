@@ -142,6 +142,7 @@ void LoginDialog::setBusy(bool busy, const QString &hint) {
 void LoginDialog::applyConfig(const QJsonObject &config) {
 	const bool allow = config.value(QStringLiteral("allow_registration")).toBool(true);
 	const int maxLength = config.value(QStringLiteral("max_content_length")).toInt(100000);
+	if (maxLength > 0) AppSettings::instance().setMaxContentLength(maxLength);
 	m_tabs->setTabEnabled(1, allow);
 	setBusy(false, QStringLiteral("服务器可用 · 单条上限 %1 字符%2")
 					   .arg(maxLength)

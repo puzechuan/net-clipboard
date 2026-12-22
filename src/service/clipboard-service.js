@@ -71,6 +71,15 @@ function parseDeviceQuery(value) {
 	return value;
 }
 
+// 同一账号下按内容精确去重：已有相同内容时直接返回旧记录，不再新增
+async function findByContent(db, userId, content) {
+	const row = await db
+		.prepare(`SELECT ${SELECT_COLUMNS} FROM clipboard WHERE user_id = ? AND content = ? ORDER BY id DESC LIMIT 1`)
+		.bind(userId, content)
+		.first();
+	return row ?? null;
+}
+
 async function getHistory(db, userId, limit, before, device = null) {
 	const conditions = ["user_id = ?"];
 	const params = [userId];
@@ -107,6 +116,10 @@ async function pushEntry(db, userId, payload) {
 			.first();
 		if (existing) return { item: existing, duplicate: true };
 	}
+
+	// 跨端去重：相同内容无论来自哪个设备/客户端都不再重复上传
+	const sameContent = await findByContent(db, userId, payload.content);
+	if (sameContent) return { item: sameContent, duplicate: true };
 
 	const createdAt = new Date().toISOString();
 	const { meta } = await db
@@ -187,7 +200,9 @@ export function registerClipboardService(api) {
 
 		const grouped = new Map();
 		for (const row of results || []) {
-			const device = row.device || (row.client === "app" ? "手机 App" : "浏览器");
+			const device =
+				row.device ||
+				(row.client === "app" ? "手机 App" : row.client === "desktop" ? "Windows 桌面端" : "浏览器");
 			const existing = grouped.get(device);
 			if (!existing) {
 				grouped.set(device, {

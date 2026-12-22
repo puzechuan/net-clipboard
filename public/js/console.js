@@ -79,7 +79,12 @@ function renderSessions() {
 
 	list.innerHTML = sessions
 		.map((session) => {
-			const clientLabel = session.client === "app" ? "App" : "网页端";
+			const clientLabel =
+				session.client === "app"
+					? "App"
+					: session.client === "desktop"
+						? "Windows 桌面端"
+						: "网页端";
 			const tags = [
 				isAdmin && session.username
 					? `<span class="tag">${escapeHtml(session.username)}</span>`

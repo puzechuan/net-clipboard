@@ -434,6 +434,32 @@ describe("用户注册与登录", () => {
 		expect(bad.status).toBe(401);
 	});
 
+	it("桌面客户端登录返回会话 token，设备身份标记为 Windows 桌面端", async () => {
+		await register("desktop-user");
+		const login = await postJson(
+			"/api/login",
+			{ username: "desktop-user", password: "correct-horse-battery" },
+			{ "x-client": "desktop" },
+		);
+		expect(login.status).toBe(200);
+		const { token } = await login.json();
+		expect(typeof token).toBe("string");
+
+		const devices = await SELF.fetch("http://example.com/api/clipboard/devices", {
+			headers: { authorization: `Bearer ${token}` },
+		});
+		expect(devices.status).toBe(200);
+		const { devices: list } = await devices.json();
+		expect(
+			list.some((d) => d.current && d.client === "desktop" && d.device === "Windows 桌面端"),
+		).toBe(true);
+
+		const me = await SELF.fetch("http://example.com/api/me", {
+			headers: { authorization: `Bearer ${token}` },
+		});
+		expect(me.status).toBe(200);
+	});
+
 	it("修改密码需绑定邮箱验证码：通过后旧密码失效、当前会话保持", async () => {
 		const { cookie, email } = await register("erin");
 
@@ -561,6 +587,35 @@ describe("剪贴板接口", () => {
 			})
 		).json();
 		expect(polled.unchanged).toBe(true);
+	});
+
+	it("相同内容跨设备/跨客户端不再重复上传", async () => {
+		const { cookie } = await register("dedup-user");
+		const first = await push(cookie, "shared clipboard text", {
+			device: "Pixel",
+			clientId: "dedup-1",
+		});
+		expect(first.response.status).toBe(201);
+		expect(first.body.duplicate).toBe(false);
+
+		const second = await push(cookie, "shared clipboard text", {
+			device: "Windows",
+			clientId: "dedup-2",
+		});
+		expect(second.response.status).toBe(200);
+		expect(second.body.duplicate).toBe(true);
+		expect(second.body.item.id).toBe(first.body.item.id);
+
+		const third = await push(cookie, "shared clipboard text", { device: "浏览器" });
+		expect(third.body.duplicate).toBe(true);
+		expect(third.body.item.id).toBe(first.body.item.id);
+
+		const history = await (
+			await SELF.fetch("http://example.com/api/clipboard/history?limit=100", {
+				headers: { cookie },
+			})
+		).json();
+		expect(history.items.filter((i) => i.content === "shared clipboard text")).toHaveLength(1);
 	});
 
 	it("历史分页与删除单条/清空", async () => {

@@ -119,7 +119,11 @@ function renderDevices() {
 		.map((device) => {
 			const active = device.device === state.selectedDevice;
 			const meta = [
-				device.client === "app" ? "手机 App" : "网页端",
+				device.client === "app"
+					? "手机 App"
+					: device.client === "desktop"
+						? "Windows 桌面端"
+						: "网页端",
 				device.current ? "当前设备" : "",
 				`最近登录 ${relativeTime(device.last_login_at)}`,
 			]
@@ -393,13 +397,15 @@ function exitCompose() {
 async function pushLocalContent(content) {
 	const device = currentDeviceName();
 	const result = await pushClipboard({ content, source: "web", device });
+	// 内容重复时定位到已有记录所属设备，而不是当前设备
+	const targetDevice = result.duplicate && result.item?.device ? result.item.device : device;
 	await fetchDevices();
-	if (state.devices.some((d) => d.device === device) && device !== state.selectedDevice) {
-		state.selectedDevice = device;
+	if (state.devices.some((d) => d.device === targetDevice) && targetDevice !== state.selectedDevice) {
+		state.selectedDevice = targetDevice;
 		state.requestId += 1;
 		state.items = [];
 		state.hasMore = false;
-		rememberDevice(device);
+		rememberDevice(targetDevice);
 	}
 	await refreshHistory({ quiet: true });
 	renderDevices();

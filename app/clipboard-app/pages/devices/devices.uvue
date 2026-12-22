@@ -11,7 +11,7 @@
 					<text v-if="s.current" class="current-tag">当前设备</text>
 					<view v-else class="remove-btn" @click="removeDevice(s)"><text class="remove-btn-text">移除</text></view>
 				</view>
-				<text class="device-meta">{{ s.client === "app" ? "手机 App" : "网页端" }} · 登录于 {{ formatTime(s.created_at) }}</text>
+				<text class="device-meta">{{ s.client === "app" ? "手机 App" : (s.client === "desktop" ? "Windows 桌面端" : "网页端") }} · 登录于 {{ formatTime(s.created_at) }}</text>
 			</view>
 
 			<view v-if="items.length < total" class="more-btn" @click="load(false)">

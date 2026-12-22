@@ -8,7 +8,7 @@
 #include <functional>
 
 // 与 Worker 端 /api/* 契约对应的异步 HTTP 客户端。
-// 所有请求带 X-Client: app，登录后用 Authorization: Bearer <token>。
+// 所有请求带 X-Client: desktop，登录后用 Authorization: Bearer <token>。
 class ApiClient : public QObject {
 	Q_OBJECT
 public:
@@ -34,10 +34,17 @@ public:
 						 const QString &password, const QString &device, Callback cb);
 	void sendEmailCode(const QString &email, const QString &purpose, Callback cb);
 	void resetPassword(const QString &email, const QString &code, const QString &password, Callback cb);
+	void sendChangePasswordCode(Callback cb);
+	void changePassword(const QString &code, const QString &newPassword, Callback cb);
 	void logout(Callback cb);
 	void getMe(Callback cb);
 
 	void getDevices(Callback cb);
+	// 已登录设备会话（管理端接口），page 从 1 开始
+	void getSessions(int page, int pageSize, Callback cb);
+	// 移除指定会话 / 移除除当前会话外的全部会话；响应含 deleted 与 clipboard_deleted
+	void revokeSession(const QString &sessionId, Callback cb);
+	void revokeOtherSessions(Callback cb);
 	void getLatest(qint64 after, Callback cb);
 	void getHistory(int limit, qint64 before, const QString &device, Callback cb);
 	void pushClip(const QString &content, const QString &device, const QString &clientId, Callback cb);

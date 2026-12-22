@@ -27,6 +27,8 @@ public:
 	void setAutoDownload(bool value);
 	int pollSeconds() const;      // 轮询间隔（秒）
 	void setPollSeconds(int value);
+	int maxContentLength() const;  // 服务端 /api/config 下发的单条长度上限
+	void setMaxContentLength(int value);
 	bool minimizeToTray() const;
 	void setMinimizeToTray(bool value);
 	bool autoStart() const;       // 开机自启（注册表 Run 键）

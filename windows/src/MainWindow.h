@@ -10,6 +10,7 @@ class ClipboardSync;
 class QCheckBox;
 class QComboBox;
 class QLabel;
+class QLineEdit;
 class QListWidget;
 class QPlainTextEdit;
 class QPushButton;
@@ -29,10 +30,12 @@ private:
 	void setupUi();
 	void setupTray();
 	void showLogin();
+	void refreshConfig();
 	void onLoggedIn();
 	void onSessionExpired();
 	void loadDevices();
 	void loadHistory(bool reset);
+	void refreshList();
 	void addListItem(const ClipItem &item);
 	ClipItem selectedItem() const;
 	QString deviceFilter() const;
@@ -40,6 +43,7 @@ private:
 	void exportSelected();
 	void deleteSelected();
 	void clearVisible();
+	void openDevices();
 	void openSettings();
 	void doLogout();
 	void setSyncEnabled(bool enabled);
@@ -51,9 +55,11 @@ private:
 	QAction *m_syncAction = nullptr;
 
 	QLabel *m_statusLabel = nullptr;
+	QLineEdit *m_search = nullptr;
 	QComboBox *m_deviceCombo = nullptr;
 	QPushButton *m_refreshButton = nullptr;
 	QPushButton *m_pushButton = nullptr;
+	QPushButton *m_manageDevicesButton = nullptr;
 	QPushButton *m_settingsButton = nullptr;
 	QPushButton *m_logoutButton = nullptr;
 	QListWidget *m_list = nullptr;

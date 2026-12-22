@@ -99,7 +99,7 @@ function cookieOptions(request, maxAge) {
 	return `Path=/; HttpOnly; SameSite=Lax; ${secure}Max-Age=${maxAge}`;
 }
 
-// 会话凭证：浏览器走 HttpOnly Cookie；手机 App 走 Authorization: Bearer <token>
+// 会话凭证：浏览器走 HttpOnly Cookie；手机 App / 桌面端走 Authorization: Bearer <token>
 function getSessionToken(request) {
 	const cookie = getCookie(request, COOKIE_NAME);
 	if (cookie) return { token: cookie, source: "cookie" };
@@ -128,7 +128,10 @@ export async function getSessionUserId(c) {
 }
 
 function detectClient(request) {
-	return (request.headers.get("x-client") ?? "").toLowerCase() === "app" ? "app" : "web";
+	const client = (request.headers.get("x-client") ?? "").toLowerCase();
+	if (client === "app") return "app";
+	if (client === "desktop") return "desktop";
+	return "web";
 }
 
 // 把 User-Agent 归纳成简短可读的设备描述，例如 "Chrome · Windows"
@@ -164,8 +167,8 @@ function cleanLabel(value, maxLength) {
 		.slice(0, maxLength);
 }
 
-// 登录并写入会话 Cookie；返回原始 token 供 App 端使用
-// options.device 可传入设备名（App 端传设备设置，网页端不传则由 UA 推断）
+// 登录并写入会话 Cookie；返回原始 token 供 App / 桌面端使用
+// options.device 可传入设备名（App / 桌面端传设备设置，网页端不传则由 UA 推断）
 export async function signIn(c, userId, options = {}) {
 	const token = randomToken(32);
 	const tokenHash = await sha256Hex(token);
@@ -175,7 +178,11 @@ export async function signIn(c, userId, options = {}) {
 	const userAgent = cleanLabel(request.headers.get("user-agent"), 240);
 	const device =
 		cleanLabel(options.device, 80) ||
-		(client === "app" ? "手机 App" : summarizeUserAgent(userAgent) || "浏览器");
+		(client === "app"
+			? "手机 App"
+			: client === "desktop"
+				? "Windows 桌面端"
+				: summarizeUserAgent(userAgent) || "浏览器");
 	const forwarded = request.headers.get("x-forwarded-for") ?? "";
 	const ip =
 		cleanLabel(request.headers.get("cf-connecting-ip") || forwarded.split(",")[0], 64) || null;

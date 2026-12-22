@@ -6,11 +6,6 @@
 #include <QGuiApplication>
 #include <QUuid>
 
-namespace {
-// 与后端 parsePushPayload 的 content 长度上限一致（默认 100000 字符）
-constexpr int MAX_CONTENT_LENGTH = 100000;
-}
-
 ClipboardSync::ClipboardSync(ApiClient *api, QObject *parent)
 	: QObject(parent), m_api(api), m_clipboard(QGuiApplication::clipboard()) {
 	m_debounce.setSingleShot(true);
@@ -66,8 +61,9 @@ void ClipboardSync::onClipboardChanged() {
 		return;
 	}
 	if (text == m_lastUploadedText) return;
-	if (text.length() > MAX_CONTENT_LENGTH) {
-		emit errorOccurred(QStringLiteral("内容超过 %1 字符，未上传").arg(MAX_CONTENT_LENGTH));
+	const int maxLength = AppSettings::instance().maxContentLength();
+	if (text.length() > maxLength) {
+		emit errorOccurred(QStringLiteral("内容超过 %1 字符，未上传").arg(maxLength));
 		return;
 	}
 	m_pendingText = text;
@@ -86,8 +82,9 @@ void ClipboardSync::pushText(const QString &text) {
 		emit errorOccurred(QStringLiteral("本机剪贴板为空"));
 		return;
 	}
-	if (text.length() > MAX_CONTENT_LENGTH) {
-		emit errorOccurred(QStringLiteral("内容超过 %1 字符，未上传").arg(MAX_CONTENT_LENGTH));
+	const int maxLength = AppSettings::instance().maxContentLength();
+	if (text.length() > maxLength) {
+		emit errorOccurred(QStringLiteral("内容超过 %1 字符，未上传").arg(maxLength));
 		return;
 	}
 	doPush(text);

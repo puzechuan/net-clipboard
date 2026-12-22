@@ -13,6 +13,7 @@ set(APP_SOURCES
     src/AppSettings.cpp
     src/ApiClient.cpp
     src/ClipboardSync.cpp
+    src/DeviceDialog.cpp
     src/LoginDialog.cpp
     src/SettingsDialog.cpp
     src/MainWindow.cpp
@@ -23,6 +24,7 @@ set(APP_HEADERS
     src/AppSettings.h
     src/ApiClient.h
     src/ClipboardSync.h
+    src/DeviceDialog.h
     src/LoginDialog.h
     src/SettingsDialog.h
     src/MainWindow.h

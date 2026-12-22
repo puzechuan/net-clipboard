@@ -3,6 +3,7 @@
 #include "ApiClient.h"
 #include "AppSettings.h"
 #include "ClipboardSync.h"
+#include "DeviceDialog.h"
 #include "LoginDialog.h"
 #include "SettingsDialog.h"
 
@@ -18,6 +19,7 @@
 #include <QIcon>
 #include <QJsonArray>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
@@ -44,6 +46,7 @@ MainWindow::MainWindow(QWidget *parent)
 	auto &settings = AppSettings::instance();
 	m_api->setServer(settings.server());
 	m_api->setToken(settings.token());
+	refreshConfig();
 
 	connect(m_api, &ApiClient::sessionExpired, this, &MainWindow::onSessionExpired);
 	connect(m_sync, &ClipboardSync::statusChanged, this, [this](const QString &text) {
@@ -78,14 +81,18 @@ void MainWindow::setupUi() {
 	m_statusLabel = new QLabel(QStringLiteral("未登录"), central);
 	m_deviceCombo = new QComboBox(central);
 	m_deviceCombo->addItem(QStringLiteral("全部设备"));
+	// 设备名可能较长（如「Windows · 主机名（本机）」），给下拉框足够宽度避免被截断
+	m_deviceCombo->setMinimumWidth(280);
 	m_refreshButton = new QPushButton(QStringLiteral("刷新"), central);
 	m_pushButton = new QPushButton(QStringLiteral("推送当前剪贴板"), central);
+	m_manageDevicesButton = new QPushButton(QStringLiteral("设备管理"), central);
 	m_settingsButton = new QPushButton(QStringLiteral("设置"), central);
 	m_logoutButton = new QPushButton(QStringLiteral("退出登录"), central);
 	bar->addWidget(m_statusLabel, 1);
 	bar->addWidget(m_deviceCombo);
 	bar->addWidget(m_refreshButton);
 	bar->addWidget(m_pushButton);
+	bar->addWidget(m_manageDevicesButton);
 	bar->addWidget(m_settingsButton);
 	bar->addWidget(m_logoutButton);
 	root->addLayout(bar);
@@ -93,8 +100,12 @@ void MainWindow::setupUi() {
 	auto *splitter = new QSplitter(Qt::Horizontal, central);
 	auto *left = new QWidget(splitter);
 	auto *leftLayout = new QVBoxLayout(left);
+	m_search = new QLineEdit(left);
+	m_search->setPlaceholderText(QStringLiteral("搜索内容或设备名…"));
+	m_search->setClearButtonEnabled(true);
 	m_list = new QListWidget(left);
 	m_list->setAlternatingRowColors(true);
+	leftLayout->addWidget(m_search);
 	leftLayout->addWidget(m_list, 1);
 	auto *leftButtons = new QHBoxLayout();
 	m_moreButton = new QPushButton(QStringLiteral("加载更多"), left);
@@ -135,6 +146,9 @@ void MainWindow::setupUi() {
 
 	connect(m_deviceCombo, &QComboBox::currentIndexChanged, this,
 			[this](int) { loadHistory(true); });
+	connect(m_deviceCombo, &QComboBox::currentTextChanged, this,
+			[this](const QString &text) { m_deviceCombo->setToolTip(text); });
+	connect(m_search, &QLineEdit::textChanged, this, [this] { refreshList(); });
 	connect(m_refreshButton, &QPushButton::clicked, this, [this] {
 		m_sync->refreshNow();
 		loadHistory(true);
@@ -142,6 +156,7 @@ void MainWindow::setupUi() {
 	});
 	connect(m_pushButton, &QPushButton::clicked, this,
 			[this] { m_sync->pushText(QGuiApplication::clipboard()->text()); });
+	connect(m_manageDevicesButton, &QPushButton::clicked, this, &MainWindow::openDevices);
 	connect(m_settingsButton, &QPushButton::clicked, this, &MainWindow::openSettings);
 	connect(m_logoutButton, &QPushButton::clicked, this, &MainWindow::doLogout);
 	connect(m_moreButton, &QPushButton::clicked, this, [this] { loadHistory(false); });
@@ -226,10 +241,20 @@ void MainWindow::showLogin() {
 	onLoggedIn();
 }
 
+void MainWindow::refreshConfig() {
+	// /api/config 是公开接口；把服务端单条长度上限同步到本地供上传校验使用
+	m_api->getConfig([](const ApiClient::Result &result) {
+		if (!result.ok) return;
+		const int maxLength = result.data.value(QStringLiteral("max_content_length")).toInt();
+		if (maxLength > 0) AppSettings::instance().setMaxContentLength(maxLength);
+	});
+}
+
 void MainWindow::onLoggedIn() {
 	auto &settings = AppSettings::instance();
 	m_api->setServer(settings.server());
 	m_api->setToken(settings.token());
+	refreshConfig();
 	m_statusLabel->setText(QStringLiteral("%1 @ %2")
 							   .arg(settings.username(), settings.server()));
 	setSyncEnabled(true);
@@ -276,6 +301,25 @@ QString MainWindow::deviceFilter() const {
 	return name;
 }
 
+void MainWindow::refreshList() {
+	m_list->clear();
+	const QString keyword = m_search ? m_search->text().trimmed() : QString();
+	int shown = 0;
+	for (const auto &item : m_items) {
+		if (!keyword.isEmpty() &&
+			!item.content.contains(keyword, Qt::CaseInsensitive) &&
+			!item.device.contains(keyword, Qt::CaseInsensitive))
+			continue;
+		addListItem(item);
+		++shown;
+	}
+	m_statusLabel->setText(QStringLiteral("%1 · 每 %2 秒同步一次")
+							   .arg(keyword.isEmpty()
+										? QStringLiteral("共 %1 条记录").arg(m_items.size())
+										: QStringLiteral("匹配 %1 / %2 条记录").arg(shown).arg(m_items.size()),
+									QString::number(AppSettings::instance().pollSeconds())));
+}
+
 void MainWindow::addListItem(const ClipItem &item) {
 	auto *row = new QListWidgetItem(m_list);
 	row->setText(QStringLiteral("%1\n%2 · %3 · %4 字")
@@ -306,14 +350,11 @@ void MainWindow::loadHistory(bool reset) {
 			const ClipItem item = ClipItem::fromJson(value.toObject());
 			if (item.id <= 0) continue;
 			m_items.push_back(item);
-			addListItem(item);
 			m_before = item.id;
 		}
 		m_hasMore = result.data.value(QStringLiteral("hasMore")).toBool();
 		m_moreButton->setEnabled(m_hasMore);
-		m_statusLabel->setText(QStringLiteral("共 %1 条记录 · 每 %2 秒同步一次")
-								   .arg(m_items.size())
-								   .arg(AppSettings::instance().pollSeconds()));
+		refreshList();
 	});
 }
 
@@ -382,8 +423,17 @@ void MainWindow::clearVisible() {
 	});
 }
 
+void MainWindow::openDevices() {
+	DeviceDialog dialog(m_api, this);
+	connect(&dialog, &DeviceDialog::devicesChanged, this, [this] {
+		loadDevices();
+		loadHistory(true);
+	});
+	dialog.exec();
+}
+
 void MainWindow::openSettings() {
-	SettingsDialog dialog(this);
+	SettingsDialog dialog(m_api, this);
 	connect(&dialog, &SettingsDialog::settingsChanged, this, [this] { m_sync->reloadSettings(); });
 	if (dialog.exec() != QDialog::Accepted) return;
 	if (dialog.serverChanged()) {

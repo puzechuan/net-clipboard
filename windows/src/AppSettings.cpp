@@ -12,6 +12,7 @@ constexpr const char *KEY_DEVICE = "device";
 constexpr const char *KEY_AUTO_UPLOAD = "autoUpload";
 constexpr const char *KEY_AUTO_DOWNLOAD = "autoDownload";
 constexpr const char *KEY_POLL_SECONDS = "pollSeconds";
+constexpr const char *KEY_MAX_LENGTH = "maxContentLength";
 constexpr const char *KEY_MINIMIZE = "minimizeToTray";
 constexpr const char *KEY_LAST_SEEN = "lastSeenId";
 const QString RUN_KEY =
@@ -77,6 +78,14 @@ int AppSettings::pollSeconds() const {
 	return value < 1 ? 1 : (value > 300 ? 300 : value);
 }
 void AppSettings::setPollSeconds(int value) { m_settings.setValue(KEY_POLL_SECONDS, value); m_settings.sync(); }
+int AppSettings::maxContentLength() const {
+	const int value = m_settings.value(KEY_MAX_LENGTH, 100000).toInt();
+	return value > 0 ? value : 100000;
+}
+void AppSettings::setMaxContentLength(int value) {
+	m_settings.setValue(KEY_MAX_LENGTH, value > 0 ? value : 100000);
+	m_settings.sync();
+}
 bool AppSettings::minimizeToTray() const { return m_settings.value(KEY_MINIMIZE, true).toBool(); }
 void AppSettings::setMinimizeToTray(bool value) { m_settings.setValue(KEY_MINIMIZE, value); m_settings.sync(); }
 

@@ -100,7 +100,9 @@ export function registerConsoleService(api) {
 			user_id: row.user_id,
 			...(me.is_admin ? { username: row.username } : {}),
 			client: row.client,
-			device: row.device || (row.client === "app" ? "手机 App" : "浏览器"),
+			device:
+				row.device ||
+				(row.client === "app" ? "手机 App" : row.client === "desktop" ? "Windows 桌面端" : "浏览器"),
 			ip: row.ip ?? null,
 			created_at: row.created_at,
 			expires_at: row.expires_at,
