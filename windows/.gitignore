@@ -1,0 +1,9 @@
+build-mingw/
+build-cmake/
+release/
+debug/
+Makefile*
+*.o
+moc_*.cpp
+qrc_*.cpp
+object_script.*
