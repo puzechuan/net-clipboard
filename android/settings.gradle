@@ -1,0 +1,30 @@
+pluginManagement {
+    repositories {
+        google {
+            content {
+                includeGroupByRegex("com\\.android.*")
+                includeGroupByRegex("com\\.google.*")
+                includeGroupByRegex("androidx.*")
+            }
+        }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+        // XXPermissions 等依赖走 JitPack
+        maven { url = uri("https://jitpack.io") }
+        // 原生 SDK 自带的 gradle 插件 jar 放在 ./plugins
+        flatDir { dirs('./plugins/') }
+    }
+}
+
+rootProject.name = "ZetaClipboard"
+include ':app'
+include ':uniappx'
+include ':uts-clipboard-capture'

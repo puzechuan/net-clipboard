@@ -1,0 +1,20 @@
+// uni-app x 蒸汽模式（Vapor）离线打包工程配置
+// 版本基线：Gradle 9.2.1 / AGP 9.0.1 / Kotlin 2.2.0 / KSP 2.3.11
+// 必须与 HBuilderX 导出的本地打包资源及原生 SDK 版本配套
+
+buildscript {
+    dependencies {
+        // 原生 SDK 的 plugins 目录下的 UTS 编译/注册插件：
+        //   uts-kotlin-compiler-plugin-*.jar
+        //   uts-kotlin-gradle-plugin-*.jar
+        //   auto-register-gradle-plugin-*.jar（蒸汽模式）
+        classpath fileTree(dir: './plugins', include: ['*.jar'])
+    }
+}
+
+plugins {
+    id 'com.android.application' version '9.0.1' apply false
+    id 'com.android.library' version '9.0.1' apply false
+    id 'org.jetbrains.kotlin.android' version '2.2.0' apply false
+    id 'com.google.devtools.ksp' version '2.3.11' apply false
+}

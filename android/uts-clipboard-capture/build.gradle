@@ -1,0 +1,41 @@
+plugins {
+    id 'com.android.library'
+    id 'org.jetbrains.kotlin.android'
+    // 蒸汽模式（Vapor）的 UTS 插件需要同时应用这两个插件
+    id 'io.dcloud.uts.kotlin'
+    id 'io.dcloud.uts.auto-register'
+}
+
+android {
+    // 必须与 UTS 插件编译产物的包名一致
+    namespace 'uts.sdk.modules.utsClipboardCapture'
+    compileSdk 36
+
+    defaultConfig {
+        minSdk 23
+
+        // 与插件 config.json 的 abis 及 app 主模块保持一致
+        ndk {
+            abiFilters "armeabi-v7a", "arm64-v8a"
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+}
+
+dependencies {
+    // 编译期依赖原生 SDK 基础库（不重复打进插件模块）
+    compileOnly fileTree(include: ['*.aar'], dir: '../uniappx/libs')
+    compileOnly fileTree(include: ['*.aar', '*.jar'], dir: './libs')
+    compileOnly "com.alibaba:fastjson:1.2.83"
+    compileOnly "androidx.core:core-ktx:1.10.1"
+    compileOnly 'org.jetbrains.kotlinx:kotlinx-coroutines-core:1.3.8'
+    compileOnly 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.3.8'
+}
