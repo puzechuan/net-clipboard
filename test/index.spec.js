@@ -985,4 +985,121 @@ describe("控制台", () => {
 		).users;
 		expect(afterUsers.some((u) => u.username === "console-target")).toBe(false);
 	});
+
+	it("移除设备连带删除其剪贴板记录，同名设备仍有活跃会话时保留", async () => {
+		const { cookie } = await register("purge-user");
+		const loginA = await postJson(
+			"/api/login",
+			{ username: "purge-user", password: "correct-horse-battery", device: "Pixel 9" },
+			{ "x-client": "app" },
+		);
+		const { token: tokenA } = await loginA.json();
+		const loginB = await postJson(
+			"/api/login",
+			{ username: "purge-user", password: "correct-horse-battery", device: "Pixel 9" },
+			{ "x-client": "app" },
+		);
+		expect(loginB.status).toBe(200);
+
+		// App 推送未带 device，沿用会话设备名 Pixel 9
+		for (const content of ["pixel one", "pixel two"]) {
+			const res = await SELF.fetch("http://example.com/api/clipboard", {
+				method: "POST",
+				headers: { "content-type": "application/json", authorization: `Bearer ${tokenA}` },
+				body: JSON.stringify({ content }),
+			});
+			expect(res.status).toBe(201);
+		}
+		await push(cookie, "web note");
+
+		const { sessions } = await (
+			await SELF.fetch("http://example.com/api/console/sessions?page=1&page_size=50", {
+				headers: { cookie },
+			})
+		).json();
+		const pixels = sessions.filter((s) => s.device === "Pixel 9");
+		expect(pixels.length).toBe(2);
+
+		// 移除其中一个同名设备：另一个仍活跃，剪贴板记录保留
+		const first = await SELF.fetch(`http://example.com/api/console/sessions/${pixels[0].id}`, {
+			method: "DELETE",
+			headers: { cookie },
+		});
+		expect(first.status).toBe(200);
+		expect((await first.json()).clipboard_deleted).toBe(0);
+		const kept = await (
+			await SELF.fetch(
+				`http://example.com/api/clipboard/history?device=${encodeURIComponent("Pixel 9")}`,
+				{ headers: { cookie } },
+			)
+		).json();
+		expect(kept.items.map((i) => i.content)).toEqual(["pixel two", "pixel one"]);
+
+		// 移除最后一个同名设备：剪贴板记录一并删除
+		const second = await SELF.fetch(`http://example.com/api/console/sessions/${pixels[1].id}`, {
+			method: "DELETE",
+			headers: { cookie },
+		});
+		expect(second.status).toBe(200);
+		expect((await second.json()).clipboard_deleted).toBe(2);
+		const gone = await (
+			await SELF.fetch(
+				`http://example.com/api/clipboard/history?device=${encodeURIComponent("Pixel 9")}`,
+				{ headers: { cookie } },
+			)
+		).json();
+		expect(gone.items).toEqual([]);
+
+		// 其他设备的记录不受影响
+		const remaining = await (
+			await SELF.fetch("http://example.com/api/clipboard/history", { headers: { cookie } })
+		).json();
+		expect(remaining.items.map((i) => i.content)).toEqual(["web note"]);
+	});
+
+	it("移除其他全部设备连带清理其记录，当前设备与其他用户记录不受影响", async () => {
+		const { cookie } = await register("purge-bulk");
+		const appLogin = await postJson(
+			"/api/login",
+			{ username: "purge-bulk", password: "correct-horse-battery", device: "Old Phone" },
+			{ "x-client": "app" },
+		);
+		const { token } = await appLogin.json();
+		for (const content of ["old one", "old two"]) {
+			const res = await SELF.fetch("http://example.com/api/clipboard", {
+				method: "POST",
+				headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+				body: JSON.stringify({ content }),
+			});
+			expect(res.status).toBe(201);
+		}
+		await push(cookie, "keep me");
+
+		// 其他用户的同名设备记录不受影响
+		const bystander = await register("purge-bystander");
+		await push(bystander.cookie, "bystander note", { device: "Old Phone" });
+
+		const bulk = await SELF.fetch("http://example.com/api/console/sessions", {
+			method: "DELETE",
+			headers: { cookie },
+		});
+		expect(bulk.status).toBe(200);
+		const body = await bulk.json();
+		expect(body.deleted).toBe(1);
+		expect(body.clipboard_deleted).toBe(2);
+
+		const mine = await (
+			await SELF.fetch("http://example.com/api/clipboard/history", { headers: { cookie } })
+		).json();
+		expect(mine.items.map((i) => i.content)).toEqual(["keep me"]);
+		const theirs = await (
+			await SELF.fetch("http://example.com/api/clipboard/history", {
+				headers: { cookie: bystander.cookie },
+			})
+		).json();
+		expect(theirs.items.map((i) => i.content)).toEqual(["bystander note"]);
+		expect(
+			(await SELF.fetch("http://example.com/api/me", { headers: { authorization: `Bearer ${token}` } })).status,
+		).toBe(401);
+	});
 });

@@ -239,6 +239,9 @@ async function loadSettings() {
 }
 
 async function revokeOne(id) {
+	const session = state.sessions.find((s) => s.id === id);
+	const name = session ? session.device : "该设备";
+	if (!confirm(`确定移除「${name}」吗？其登录状态会立即失效，剪贴板记录也会一并删除。`)) return;
 	try {
 		const result = await revokeSession(id);
 		if (result.current) {
@@ -246,7 +249,7 @@ async function revokeOne(id) {
 			setTimeout(goLogin, 600);
 			return;
 		}
-		toast("已移除该设备", "success");
+		toast(result.clipboard_deleted > 0 ? "已移除该设备及其剪贴板记录" : "已移除该设备", "success");
 		await loadSessions(state.sessionsPage, { quiet: true });
 		if (state.user.is_admin) await loadUsers(state.usersPage, { quiet: true });
 	} catch (error) {
@@ -259,12 +262,13 @@ async function revokeOthers() {
 	const others = Math.max(0, state.sessionsTotal - 1);
 	if (others === 0) return;
 	const tip = state.user.is_admin
-		? `确定移除除当前设备外的全部 ${others} 个已登录设备吗？`
-		: `确定移除除当前设备外的其他 ${others} 个已登录设备吗？`;
+		? `确定移除除当前设备外的全部 ${others} 个已登录设备吗？它们的登录状态会立即失效，剪贴板记录也会一并删除。`
+		: `确定移除除当前设备外的其他 ${others} 个已登录设备吗？它们的登录状态会立即失效，剪贴板记录也会一并删除。`;
 	if (!confirm(tip)) return;
 	try {
 		const result = await revokeOtherSessions();
-		toast(`已移除 ${result.deleted} 个设备`, "success");
+		const cleared = result.clipboard_deleted > 0 ? `，清除 ${result.clipboard_deleted} 条剪贴板记录` : "";
+		toast(`已移除 ${result.deleted} 个设备${cleared}`, "success");
 		state.sessionsPage = 1;
 		await loadSessions(1, { quiet: true });
 		if (state.user.is_admin) await loadUsers(state.usersPage, { quiet: true });

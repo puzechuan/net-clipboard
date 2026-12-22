@@ -47,6 +47,20 @@ function parseId(value) {
 	return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 
+// 移除设备后连带清理其剪贴板记录：仅当该用户名下同名设备已无活跃会话时才删除。
+// device IS ? 兼容 NULL 设备名；须与删除会话的语句放在同一 batch 中、排在其后执行。
+function purgeDeviceClipboard(db, userId, device) {
+	return db
+		.prepare(
+			`DELETE FROM clipboard WHERE user_id = ? AND device IS ?
+			 AND NOT EXISTS (
+			   SELECT 1 FROM sessions s
+			   WHERE s.user_id = ? AND s.device IS ? AND s.expires_at > ?
+			 )`,
+		)
+		.bind(userId, device, userId, device, nowSeconds());
+}
+
 export function registerConsoleService(api) {
 	// 已登录设备列表（分页）：管理员看全部（带用户名），普通用户只看自己的
 	api.get("/console/sessions", async (c) => {
@@ -95,23 +109,38 @@ export function registerConsoleService(api) {
 		return c.json({ sessions, ...pagingMeta(total, paging.page, paging.pageSize) });
 	});
 
-	// 移除当前账号的其他全部已登录设备（管理员则移除全局除当前设备外的所有会话）
+	// 移除当前账号的其他全部已登录设备（管理员则移除全局除当前设备外的所有会话），
+	// 被移除设备若已无活跃会话，其剪贴板记录一并删除
 	api.delete("/console/sessions", async (c) => {
 		const me = await currentUser(c);
 		if (!me) return fail(c, 401, "登录已失效");
 
 		const currentHash = String(c.get("sessionHash") || "");
-		const result = me.is_admin
-			? await c.env.DB.prepare("DELETE FROM sessions WHERE token_hash != ?")
-					.bind(currentHash)
-					.run()
-			: await c.env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?")
-					.bind(me.id, currentHash)
-					.run();
-		return c.json({ ok: true, deleted: result.meta?.changes || 0 });
+		const scope = me.is_admin ? "token_hash != ?" : "user_id = ? AND token_hash != ?";
+		const scopeParams = me.is_admin ? [currentHash] : [me.id, currentHash];
+
+		// 先记下将被移除的（用户, 设备）组合，删会话后逐设备清理剪贴板记录
+		const { results: targets } = await c.env.DB.prepare(
+			`SELECT DISTINCT user_id, device FROM sessions WHERE ${scope}`,
+		)
+			.bind(...scopeParams)
+			.all();
+		const results = await c.env.DB.batch([
+			c.env.DB.prepare(`DELETE FROM sessions WHERE ${scope}`).bind(...scopeParams),
+			...(targets || []).map((t) => purgeDeviceClipboard(c.env.DB, t.user_id, t.device)),
+		]);
+		const clipboardDeleted = results
+			.slice(1)
+			.reduce((sum, r) => sum + (r.meta?.changes || 0), 0);
+		return c.json({
+			ok: true,
+			deleted: results[0].meta?.changes || 0,
+			clipboard_deleted: clipboardDeleted,
+		});
 	});
 
-	// 移除某个已登录设备（删除对应会话，令其登录态立即失效）
+	// 移除某个已登录设备（删除对应会话，令其登录态立即失效）；
+	// 该设备名下已无其他活跃会话时，其剪贴板记录一并删除
 	api.delete("/console/sessions/:id", async (c) => {
 		const me = await currentUser(c);
 		if (!me) return fail(c, 401, "登录已失效");
@@ -119,19 +148,38 @@ export function registerConsoleService(api) {
 		const sessionId = String(c.req.param("id") || "").toLowerCase();
 		if (!/^[0-9a-f]{16}$/.test(sessionId)) return fail(c, 400, "设备标识无效");
 
-		const result = me.is_admin
-			? await c.env.DB.prepare("DELETE FROM sessions WHERE substr(token_hash, 1, ?) = ?")
+		const target = me.is_admin
+			? await c.env.DB.prepare(
+					"SELECT user_id, device FROM sessions WHERE substr(token_hash, 1, ?) = ?",
+				)
 					.bind(SESSION_ID_LENGTH, sessionId)
-					.run()
+					.first()
 			: await c.env.DB.prepare(
-					"DELETE FROM sessions WHERE user_id = ? AND substr(token_hash, 1, ?) = ?",
+					"SELECT user_id, device FROM sessions WHERE user_id = ? AND substr(token_hash, 1, ?) = ?",
 				)
 					.bind(me.id, SESSION_ID_LENGTH, sessionId)
-					.run();
-		if (!result.meta?.changes) return fail(c, 404, "设备不存在或已退出");
+					.first();
+		if (!target) return fail(c, 404, "设备不存在或已退出");
+
+		const deleteSession = me.is_admin
+			? c.env.DB.prepare("DELETE FROM sessions WHERE substr(token_hash, 1, ?) = ?")
+					.bind(SESSION_ID_LENGTH, sessionId)
+			: c.env.DB.prepare(
+					"DELETE FROM sessions WHERE user_id = ? AND substr(token_hash, 1, ?) = ?",
+				)
+					.bind(me.id, SESSION_ID_LENGTH, sessionId);
+		const [result, purged] = await c.env.DB.batch([
+			deleteSession,
+			purgeDeviceClipboard(c.env.DB, target.user_id, target.device),
+		]);
 
 		const current = String(c.get("sessionHash") || "").slice(0, SESSION_ID_LENGTH) === sessionId;
-		return c.json({ ok: true, deleted: result.meta.changes, current });
+		return c.json({
+			ok: true,
+			deleted: result.meta?.changes || 0,
+			clipboard_deleted: purged.meta?.changes || 0,
+			current,
+		});
 	});
 
 	// 管理员：注册用户列表（分页）

@@ -92,7 +92,7 @@
 	function removeDevice(s) {
 		uni.showModal({
 			title: "移除设备",
-			content: "确定移除「" + s.device + "」吗？该设备的登录状态会立即失效。",
+			content: "确定移除「" + s.device + "」吗？该设备的登录状态会立即失效，其剪贴板记录也会一并删除。",
 			success: async (r) => {
 				if (!r.confirm) return;
 				const res = await deleteSession(s.id);
@@ -118,7 +118,7 @@
 	function removeOthers() {
 		uni.showModal({
 			title: "移除其他设备",
-			content: "确定移除除本机外的全部已登录设备吗？它们的登录状态会立即失效。",
+			content: "确定移除除本机外的全部已登录设备吗？它们的登录状态会立即失效，剪贴板记录也会一并删除。",
 			success: async (r) => {
 				if (!r.confirm) return;
 				const res = await deleteOtherSessions();
