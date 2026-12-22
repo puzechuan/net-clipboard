@@ -9,11 +9,9 @@
 				<view class="device-head">
 					<text class="device-name">{{ s.device }}</text>
 					<text v-if="s.current" class="current-tag">当前设备</text>
+					<view v-else class="remove-btn" @click="removeDevice(s)"><text class="remove-btn-text">移除</text></view>
 				</view>
 				<text class="device-meta">{{ s.client === "app" ? "手机 App" : "网页端" }} · 登录于 {{ formatTime(s.created_at) }}</text>
-				<view v-if="!s.current" class="device-actions">
-					<view class="remove-btn" @click="removeDevice(s)"><text class="remove-btn-text">移除</text></view>
-				</view>
 			</view>
 
 			<view v-if="items.length < total" class="more-btn" @click="load(false)">
@@ -173,12 +171,15 @@
 		flex-direction: row;
 		align-items: center;
 		justify-content: space-between;
+		height: 30px;
 		margin-bottom: 6px;
 	}
 	.device-name {
+		flex: 1;
 		font-size: 15px;
 		font-weight: 600;
 		color: #0b0b0b;
+		margin-right: 8px;
 	}
 	.current-tag {
 		font-size: 11px;
@@ -188,15 +189,10 @@
 		font-size: 11px;
 		color: #757575;
 	}
-	.device-actions {
-		flex-direction: row;
-		justify-content: flex-end;
-		margin-top: 10px;
-	}
 	.remove-btn {
 		border: 1px solid #e3e3e3;
 		border-radius: 10px;
-		padding: 5px 14px;
+		padding: 4px 14px;
 		flex-direction: row;
 		align-items: center;
 		justify-content: center;
