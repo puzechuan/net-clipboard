@@ -21,7 +21,7 @@
 				/>
 				<view class="save-btn" @click="save"><text class="save-btn-text">保存</text></view>
 			</view>
-			<text class="hint">会显示在网页端历史记录中</text>
+			<text class="hint">默认读取手机厂商定义的名称，可自定义，会显示在网页端历史记录中</text>
 		</view>
 
 		<view class="card menu-card">

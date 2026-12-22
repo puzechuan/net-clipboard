@@ -4,8 +4,28 @@
 
 const SETTINGS_KEY = "net_clipboard_settings";
 
+// 读取手机厂商定义的设备名称（品牌 + 型号，如 "Xiaomi 23127PN0CC" / "Pixel 9"）
+// 获取失败时回退为通用名称
+export function getDeviceName() {
+	try {
+		const info = uni.getDeviceInfo();
+		const brand = String(info.deviceBrand || info.brand || "").trim();
+		const model = String(info.deviceModel || info.model || "").trim();
+		if (brand && model) {
+			// 型号本身已含品牌前缀时不重复拼接
+			if (model.toLowerCase().indexOf(brand.toLowerCase()) === 0) return model;
+			return brand + " " + model;
+		}
+		if (model) return model;
+		if (brand) return brand;
+	} catch (e) {
+		console.warn("获取设备信息失败", e);
+	}
+	return "Android 设备";
+}
+
 function defaultSettings() {
-	return { server: "", device: "", token: "", username: "" };
+	return { server: "", device: getDeviceName(), token: "", username: "" };
 }
 
 export function getSettings() {
@@ -15,7 +35,7 @@ export function getSettings() {
 			const parsed = JSON.parse(raw);
 			return {
 				server: String(parsed.server || "").replace(/\/+$/, ""),
-				device: String(parsed.device || ""),
+				device: String(parsed.device || "") || getDeviceName(),
 				token: String(parsed.token || ""),
 				username: String(parsed.username || ""),
 			};
@@ -97,7 +117,7 @@ export function login(username, password) {
 	const settings = getSettings();
 	return request("/api/login", {
 		method: "POST",
-		data: { username: username, password: password, device: settings.device || "Android 设备" },
+		data: { username: username, password: password, device: settings.device || getDeviceName() },
 	});
 }
 
@@ -110,7 +130,7 @@ export function register(username, email, code, password) {
 			email: email,
 			code: code,
 			password: password,
-			device: settings.device || "Android 设备",
+			device: settings.device || getDeviceName(),
 		},
 	});
 }
@@ -225,7 +245,7 @@ export function pushClipboard(content, contentType, clientId) {
 			content: content,
 			contentType: contentType || "text/plain",
 			source: "phone",
-			device: settings.device || "Android 设备",
+			device: settings.device || getDeviceName(),
 			clientId: clientId || undefined,
 		},
 	});
