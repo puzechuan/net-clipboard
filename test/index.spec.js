@@ -488,6 +488,49 @@ describe("用户注册与登录", () => {
 		expect((await postJson("/api/login", { username: "frank-reset", password: "correct-horse-battery" })).status).toBe(401);
 		expect((await postJson("/api/login", { username: "frank-reset", password: "new-password-123" })).status).toBe(200);
 	});
+
+	it("换绑邮箱：登录密码 + 新邮箱验证码，未绑定邮箱也可绑定", async () => {
+		const { cookie } = await register("grace-bind");
+		const password = "correct-horse-battery";
+		const newEmail = "grace-new@example.com";
+
+		// 未登录 401；密码错误 / 邮箱格式错误 / 与当前绑定相同
+		expect((await postJson("/api/me/email/code", { password, email: newEmail })).status).toBe(401);
+		expect((await postJson("/api/me/email/code", { password: "wrong-password", email: newEmail }, { cookie })).status).toBe(401);
+		expect((await postJson("/api/me/email/code", { password, email: "bad" }, { cookie })).status).toBe(400);
+		expect((await postJson("/api/me/email/code", { password, email: "grace-bind@example.com" }, { cookie })).status).toBe(400);
+
+		// 已被其他账号使用
+		await register("heidi-bind");
+		expect((await postJson("/api/me/email/code", { password, email: "heidi-bind@example.com" }, { cookie })).status).toBe(409);
+		expect((await postJson("/api/me/email", { password, email: "heidi-bind@example.com", code: "111111" }, { cookie })).status).toBe(409);
+
+		// 模拟收到新邮箱验证码（测试环境不真正发信）
+		await issueCode(newEmail, "change-email", "111111");
+		expect((await postJson("/api/me/email", { password: "wrong-password", email: newEmail, code: "111111" }, { cookie })).status).toBe(401);
+		expect((await postJson("/api/me/email", { password, email: newEmail, code: "222222" }, { cookie })).status).toBe(400);
+
+		const ok = await postJson("/api/me/email", { password, email: newEmail, code: "111111" }, { cookie });
+		expect(ok.status).toBe(200);
+		expect((await ok.json()).user.email).toBe(newEmail);
+
+		// 会话保持；旧邮箱不再能用于找回密码；已消费验证码不可复用
+		expect((await SELF.fetch("http://example.com/api/me", { headers: { cookie } })).status).toBe(200);
+		expect((await postJson("/api/email-code", { email: "grace-bind@example.com", purpose: "reset" })).status).toBe(404);
+		expect((await postJson("/api/me/email", { password, email: newEmail, code: "111111" }, { cookie })).status).toBe(400);
+
+		// 管理员（/init 创建、未绑定邮箱）验证密码后可直接绑定
+		const adminLogin = await postJson("/api/login", { username: "root", password: "root-password-123" });
+		const adminCookie = sessionCookie(adminLogin);
+		await issueCode("root-bind@example.com", "change-email", "111111");
+		const bind = await postJson(
+			"/api/me/email",
+			{ password: "root-password-123", email: "root-bind@example.com", code: "111111" },
+			{ cookie: adminCookie },
+		);
+		expect(bind.status).toBe(200);
+		expect((await bind.json()).user.email).toBe("root-bind@example.com");
+	});
 });
 
 describe("剪贴板接口", () => {

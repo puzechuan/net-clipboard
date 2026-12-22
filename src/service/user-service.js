@@ -180,7 +180,7 @@ export function registerUserService(api) {
 			await signOut(c);
 			return fail(c, 401, "登录已失效");
 		}
-		if (!user.email) return fail(c, 400, "当前账号未绑定邮箱，无法验证身份");
+		if (!user.email) return fail(c, 400, "当前账号未绑定邮箱，请先换绑邮箱");
 
 		try {
 			await consumeEmailCode(c.env, user.email, "change-password", code);
@@ -205,7 +205,7 @@ export function registerUserService(api) {
 			await signOut(c);
 			return fail(c, 401, "登录已失效");
 		}
-		if (!user.email) return fail(c, 400, "当前账号未绑定邮箱，无法验证身份");
+		if (!user.email) return fail(c, 400, "当前账号未绑定邮箱，请先换绑邮箱");
 
 		try {
 			const result = await requestEmailCode(c.env, user.email, "change-password");
@@ -218,6 +218,97 @@ export function registerUserService(api) {
 			}
 			return failFromError(c, error);
 		}
+	});
+
+	// 换绑邮箱第一步：验证登录密码后，向新邮箱发送验证码（purpose change-email）
+	// 适用于未绑定邮箱（如初始化管理员）或原邮箱已弃用的情况
+	api.post("/me/email/code", async (c) => {
+		const userId = c.get("userId");
+		const body = await readJson(c);
+		if (!body) return fail(c, 400, "请求格式错误");
+		const password = String(body.password ?? "");
+		const email = normalizeEmail(body.email);
+
+		const user = await c.env.DB.prepare("SELECT email, password_hash FROM users WHERE id = ?")
+			.bind(userId)
+			.first();
+		if (!user) {
+			await signOut(c);
+			return fail(c, 401, "登录已失效");
+		}
+		if (!(await verifySecret(password, user.password_hash))) {
+			return fail(c, 401, "登录密码错误");
+		}
+		if (!validEmail(email)) return fail(c, 400, "邮箱格式不正确");
+		if (user.email && email === user.email) {
+			return fail(c, 400, "新邮箱与当前绑定邮箱相同");
+		}
+		const taken = await c.env.DB.prepare("SELECT id FROM users WHERE email = ? AND id != ?")
+			.bind(email, userId)
+			.first();
+		if (taken) return fail(c, 409, "该邮箱已被其他账号使用");
+
+		try {
+			const result = await requestEmailCode(c.env, email, "change-email");
+			return c.json({ ok: true, message: "验证码已发送至新邮箱", ...result });
+		} catch (error) {
+			if (error instanceof EmailCodeError) {
+				const payload = { error: error.message };
+				if (error.retryAfter) payload.retryAfter = error.retryAfter;
+				return c.json(payload, error.status);
+			}
+			return failFromError(c, error);
+		}
+	});
+
+	// 换绑邮箱第二步：登录密码 + 新邮箱 + 验证码，成功后会话保持登录
+	api.post("/me/email", async (c) => {
+		const userId = c.get("userId");
+		const body = await readJson(c);
+		if (!body) return fail(c, 400, "请求格式错误");
+		const password = String(body.password ?? "");
+		const email = normalizeEmail(body.email);
+		const code = String(body.code ?? "").trim();
+
+		const user = await c.env.DB.prepare("SELECT email, password_hash FROM users WHERE id = ?")
+			.bind(userId)
+			.first();
+		if (!user) {
+			await signOut(c);
+			return fail(c, 401, "登录已失效");
+		}
+		if (!(await verifySecret(password, user.password_hash))) {
+			return fail(c, 401, "登录密码错误");
+		}
+		if (!validEmail(email)) return fail(c, 400, "邮箱格式不正确");
+		if (user.email && email === user.email) {
+			return fail(c, 400, "新邮箱与当前绑定邮箱相同");
+		}
+		const taken = await c.env.DB.prepare("SELECT id FROM users WHERE email = ? AND id != ?")
+			.bind(email, userId)
+			.first();
+		if (taken) return fail(c, 409, "该邮箱已被其他账号使用");
+
+		try {
+			await consumeEmailCode(c.env, email, "change-email", code);
+		} catch (error) {
+			return failFromError(c, error);
+		}
+
+		try {
+			await c.env.DB.prepare("UPDATE users SET email = ? WHERE id = ?")
+				.bind(email, userId)
+				.run();
+		} catch {
+			return fail(c, 409, "该邮箱已被其他账号使用");
+		}
+
+		const updated = await c.env.DB.prepare(
+			"SELECT id, username, email, created_at, is_admin FROM users WHERE id = ?",
+		)
+			.bind(userId)
+			.first();
+		return c.json({ ok: true, user: publicUser(updated) });
 	});
 
 	// 找回密码（公开）：邮箱 + 验证码重置密码，并撤销该账号全部登录会话

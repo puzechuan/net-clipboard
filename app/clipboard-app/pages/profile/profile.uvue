@@ -52,6 +52,41 @@
 				<text class="submit-btn-text">{{ saving ? "保存中…" : "确认修改" }}</text>
 			</view>
 		</view>
+
+		<view class="card">
+			<text class="label">换绑邮箱</text>
+			<text class="hint">未绑定邮箱或原邮箱已弃用时，验证登录密码后可换绑新邮箱。验证码将发送到新邮箱。</text>
+
+			<input
+				class="input field-input"
+				v-model="emailForm.password"
+				:password="true"
+				placeholder="登录密码"
+				placeholder-class="placeholder"
+			/>
+			<input
+				class="input field-input"
+				v-model="emailForm.email"
+				placeholder="新邮箱地址"
+				placeholder-class="placeholder"
+			/>
+
+			<view class="code-row">
+				<input
+					class="input code-input"
+					v-model="emailForm.code"
+					placeholder="6 位数字验证码"
+					placeholder-class="placeholder"
+				/>
+				<view class="code-btn" :class="emailCountdown > 0 ? 'code-btn-disabled' : ''" @click="sendEmailCode">
+					<text class="code-btn-text">{{ emailCountdown > 0 ? emailCountdown + " 秒后重发" : "发送验证码" }}</text>
+				</view>
+			</view>
+
+			<view class="submit-btn" @click="submitEmail">
+				<text class="submit-btn-text">{{ emailSaving ? "保存中…" : "确认换绑" }}</text>
+			</view>
+		</view>
 	</view>
 </template>
 
@@ -63,6 +98,8 @@
 		getMe,
 		sendChangePasswordCode,
 		changePassword,
+		sendChangeEmailCode,
+		changeEmail,
 	} from "../../common/api.js";
 
 	const username = ref("");
@@ -72,7 +109,11 @@
 	const countdown = ref(0);
 	const saving = ref(false);
 	const form = ref({ code: "", password: "", confirm: "" });
+	const emailCountdown = ref(0);
+	const emailSaving = ref(false);
+	const emailForm = ref({ password: "", email: "", code: "" });
 	let countdownTimer = null;
+	let emailCountdownTimer = null;
 
 	function startCountdown(seconds) {
 		if (countdownTimer) clearInterval(countdownTimer);
@@ -82,6 +123,18 @@
 			if (countdown.value <= 0) {
 				clearInterval(countdownTimer);
 				countdownTimer = null;
+			}
+		}, 1000);
+	}
+
+	function startEmailCountdown(seconds) {
+		if (emailCountdownTimer) clearInterval(emailCountdownTimer);
+		emailCountdown.value = seconds;
+		emailCountdownTimer = setInterval(() => {
+			emailCountdown.value -= 1;
+			if (emailCountdown.value <= 0) {
+				clearInterval(emailCountdownTimer);
+				emailCountdownTimer = null;
 			}
 		}, 1000);
 	}
@@ -114,6 +167,7 @@
 
 	onUnload(() => {
 		if (countdownTimer) clearInterval(countdownTimer);
+		if (emailCountdownTimer) clearInterval(emailCountdownTimer);
 	});
 
 	async function sendCode() {
@@ -156,6 +210,63 @@
 			uni.reLaunch({ url: "/pages/login/login" });
 		} else {
 			uni.showToast({ title: res.error || "修改失败", icon: "none" });
+		}
+	}
+
+	async function sendEmailCode() {
+		if (emailCountdown.value > 0) return;
+		const password = String(emailForm.value.password || "");
+		const newEmail = String(emailForm.value.email || "").trim();
+		if (!password) {
+			uni.showToast({ title: "请填写登录密码", icon: "none" });
+			return;
+		}
+		if (!newEmail || newEmail.indexOf("@") < 0) {
+			uni.showToast({ title: "请填写正确的新邮箱地址", icon: "none" });
+			return;
+		}
+		const res = await sendChangeEmailCode(password, newEmail);
+		if (res.ok) {
+			uni.showToast({ title: "验证码已发送至新邮箱", icon: "none" });
+			startEmailCountdown(res.data && res.data.cooldown ? res.data.cooldown : 60);
+		} else if (res.unauthorized) {
+			uni.reLaunch({ url: "/pages/login/login" });
+		} else {
+			uni.showToast({ title: res.error || "发送失败", icon: "none" });
+			if (res.status === 429 && res.data && res.data.retryAfter) {
+				startEmailCountdown(res.data.retryAfter);
+			}
+		}
+	}
+
+	async function submitEmail() {
+		if (emailSaving.value) return;
+		const password = String(emailForm.value.password || "");
+		const newEmail = String(emailForm.value.email || "").trim();
+		const code = String(emailForm.value.code || "").trim();
+		if (!password) {
+			uni.showToast({ title: "请填写登录密码", icon: "none" });
+			return;
+		}
+		if (!newEmail || newEmail.indexOf("@") < 0) {
+			uni.showToast({ title: "请填写正确的新邮箱地址", icon: "none" });
+			return;
+		}
+		if (!code) {
+			uni.showToast({ title: "请填写邮箱验证码", icon: "none" });
+			return;
+		}
+		emailSaving.value = true;
+		const res = await changeEmail(password, newEmail, code);
+		emailSaving.value = false;
+		if (res.ok) {
+			email.value = res.data && res.data.user && res.data.user.email ? res.data.user.email : newEmail;
+			emailForm.value = { password: "", email: "", code: "" };
+			uni.showToast({ title: "邮箱已换绑", icon: "success" });
+		} else if (res.unauthorized) {
+			uni.reLaunch({ url: "/pages/login/login" });
+		} else {
+			uni.showToast({ title: res.error || "换绑失败", icon: "none" });
 		}
 	}
 </script>

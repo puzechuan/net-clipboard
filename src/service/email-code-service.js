@@ -26,6 +26,11 @@ const PURPOSE_META = {
 		intro: "你正在修改登录密码，请输入下面的验证码完成修改",
 		footer: "如果你没有尝试修改密码，请忽略这封邮件，并建议尽快检查账号安全。",
 	},
+	"change-email": {
+		subject: "换绑邮箱验证码",
+		intro: "你正在换绑账号邮箱，请输入下面的验证码完成换绑",
+		footer: "如果你没有尝试换绑邮箱，请忽略这封邮件，并建议尽快检查账号安全。",
+	},
 };
 
 export class EmailCodeError extends Error {

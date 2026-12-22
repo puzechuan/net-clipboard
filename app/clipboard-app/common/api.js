@@ -104,7 +104,7 @@ function request(path, options) {
 					: "请求失败 (" + res.statusCode + ")";
 				const unauthorized = res.statusCode === 401;
 				if (unauthorized && settings.token) clearSession();
-				resolve({ ok: false, error: message, status: res.statusCode, unauthorized: unauthorized });
+				resolve({ ok: false, error: message, status: res.statusCode, unauthorized: unauthorized, data: body });
 			},
 			fail: (err) => {
 				resolve({ ok: false, error: (err && err.errMsg) || "网络请求失败", status: 0, unauthorized: false });
@@ -158,6 +158,16 @@ export function sendChangePasswordCode() {
 // 修改密码：邮箱验证码 + 新密码（当前设备保持登录）
 export function changePassword(code, newPassword) {
 	return request("/api/me/password", { method: "POST", data: { code: code, newPassword: newPassword } });
+}
+
+// 换绑邮箱第一步：验证登录密码后向新邮箱发送验证码
+export function sendChangeEmailCode(password, email) {
+	return request("/api/me/email/code", { method: "POST", data: { password: password, email: email } });
+}
+
+// 换绑邮箱第二步：登录密码 + 新邮箱 + 验证码（当前设备保持登录）
+export function changeEmail(password, email, code) {
+	return request("/api/me/email", { method: "POST", data: { password: password, email: email, code: code } });
 }
 
 // 找回密码：向注册邮箱发送验证码（公开接口）
