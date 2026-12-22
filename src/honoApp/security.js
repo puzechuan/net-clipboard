@@ -9,6 +9,7 @@ const SESSION_MAX_AGE = 7 * 24 * 60 * 60; // 7 天
 
 // 白名单中的接口无需登录即可访问；其他 /api/* 接口统一要求登录。
 export const PUBLIC_ROUTES = [
+	{ method: "POST", pattern: /^\/api\/email-code$/ },
 	{ method: "POST", pattern: /^\/api\/register$/ },
 	{ method: "POST", pattern: /^\/api\/login$/ },
 	{ method: "POST", pattern: /^\/api\/logout$/ },

@@ -97,8 +97,18 @@ export function login(username, password) {
 	return request("/api/login", { method: "POST", data: { username: username, password: password } });
 }
 
-export function register(username, password) {
-	return request("/api/register", { method: "POST", data: { username: username, password: password } });
+export function register(username, email, code, password) {
+	return request("/api/register", {
+		method: "POST",
+		data: { username: username, email: email, code: code, password: password },
+	});
+}
+
+export function sendEmailCode(email) {
+	return request("/api/email-code", {
+		method: "POST",
+		data: { email: email, purpose: "register" },
+	});
 }
 
 export function logout() {
@@ -111,6 +121,42 @@ export function getMe() {
 
 export function getConfig() {
 	return request("/api/config");
+}
+
+// 测试服务器连通性（公开接口，不需要登录）
+export function checkServer(server) {
+	const base = String(server || "").trim().replace(/\/+$/, "");
+	return new Promise((resolve) => {
+		if (!base) {
+			resolve({ ok: false, error: "请填写服务器地址" });
+			return;
+		}
+		uni.request({
+			url: base + "/api/health",
+			method: "GET",
+			timeout: 10000,
+			success: (res) => {
+				const body = parseBody(res.data);
+				if (res.statusCode >= 200 && res.statusCode < 300 && body && body.ok) {
+					resolve({ ok: true });
+				} else {
+					resolve({ ok: false, error: "服务器响应异常 (" + res.statusCode + ")" });
+				}
+			},
+			fail: (err) => {
+				resolve({ ok: false, error: (err && err.errMsg) || "连接失败" });
+			},
+		});
+	});
+}
+
+// 按当前保存的服务器地址探测连通性（未设置地址直接视为断开）
+export function probeServer() {
+	const settings = getSettings();
+	if (!settings.server) {
+		return Promise.resolve({ ok: false, error: "未设置服务器地址" });
+	}
+	return checkServer(settings.server);
 }
 
 // 推送剪贴板内容；clientId 用于 5 分钟内幂等去重

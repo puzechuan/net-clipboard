@@ -1,9 +1,18 @@
 <template>
 	<view class="page">
+		<view class="top-row">
+			<view class="intro">
+				<text class="page-title">剪贴板</text>
+				<text class="page-subtitle">手机复制，这里粘贴</text>
+			</view>
+			<view class="server-status" :class="serverOnline ? 'online' : 'offline'" @click="goServer">
+				<view class="server-dot"></view>
+			</view>
+		</view>
+
 		<view class="card">
 			<view class="card-title">
 				<text class="title">同步剪贴板</text>
-				<text class="status">{{ statusText }}</text>
 			</view>
 
 			<view class="account-row">
@@ -13,7 +22,7 @@
 
 			<view v-if="!loggedIn" class="empty">
 				<text>请先登录账号</text>
-				<button class="btn primary block" @click="goLogin"><text>去登录</text></button>
+				<button class="btn primary block" @click="goLogin"><text class="btn-text">去登录</text></button>
 			</view>
 
 			<view v-else>
@@ -24,7 +33,7 @@
 				</view>
 
 				<button class="btn primary block" :disabled="sending || !localContent" @click="sync">
-					<text>{{ sending ? "同步中…" : "读取并推送" }}</text>
+					<text class="btn-text">{{ sending ? "同步中…" : "读取并推送" }}</text>
 				</button>
 				<text class="hint">推送后，网页端会自动显示内容</text>
 			</view>
@@ -36,11 +45,14 @@
 				<text class="link" @click="goHistory">查看全部</text>
 			</view>
 			<view v-if="latest" class="latest">
-				<text class="meta">{{ latest.device || latest.source }} · {{ timeAgo(latest.created_at) }}</text>
+				<view class="meta-row">
+					<text class="clip-badge">{{ latest.content_type || "text/plain" }}</text>
+					<text class="meta">{{ latest.device || latest.source }} · {{ timeAgo(latest.created_at) }}</text>
+				</view>
 				<view class="content-box small">
 					<text class="content-text">{{ latest.content }}</text>
 				</view>
-				<button class="btn block" @click="copyLatest"><text>复制到本机</text></button>
+				<button class="btn block" @click="copyLatest"><text class="btn-text">复制到本机</text></button>
 			</view>
 			<view v-else class="empty"><text>暂无同步记录</text></view>
 		</view>
@@ -51,6 +63,7 @@
 	import {
 		getSettings,
 		isLoggedIn,
+		probeServer,
 		readLocalClipboard,
 		writeLocalClipboard,
 		pushClipboard,
@@ -62,10 +75,18 @@
 	const localContent = ref("");
 	const latest = ref(null);
 	const sending = ref(false);
-	const statusText = ref("未连接");
+	const serverOnline = ref(false);
+
+	async function refreshServerStatus() {
+		const res = await probeServer();
+		serverOnline.value = res.ok;
+	}
 
 	function goLogin() {
 		uni.reLaunch({ url: "/pages/login/login" });
+	}
+	function goServer() {
+		uni.navigateTo({ url: "/pages/server/server" });
 	}
 	function goSettings() {
 		uni.navigateTo({ url: "/pages/settings/settings" });
@@ -85,18 +106,16 @@
 	async function loadLatest() {
 		const res = await getLatest();
 		if (res.ok) {
-			statusText.value = "已连接";
 			if (res.data && res.data.item) {
 				latest.value = res.data.item;
 			}
 		} else if (res.unauthorized) {
 			goLogin();
-		} else {
-			statusText.value = "连接失败";
 		}
 	}
 
 	onShow(async () => {
+		refreshServerStatus();
 		loggedIn.value = isLoggedIn();
 		username.value = getSettings().username;
 		if (!loggedIn.value) {
@@ -110,7 +129,6 @@
 	async function sync() {
 		if (!localContent.value || sending.value) return;
 		sending.value = true;
-		statusText.value = "同步中";
 		const clientId = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 		const res = await pushClipboard(localContent.value, "text/plain", clientId);
 		sending.value = false;
@@ -121,7 +139,6 @@
 		} else if (res.unauthorized) {
 			goLogin();
 		} else {
-			statusText.value = "同步失败";
 			uni.showToast({ title: res.error || "同步失败", icon: "none" });
 		}
 	}
@@ -135,14 +152,54 @@
 
 <style>
 	.page {
-		padding: 12px;
+		padding: 14px;
+	}
+	.top-row {
+		flex-direction: row;
+		justify-content: space-between;
+		align-items: center;
+		margin-bottom: 14px;
+	}
+	.intro {
+		flex: 1;
+	}
+	.page-title {
+		font-size: 24px;
+		font-weight: 600;
+		letter-spacing: -0.02em;
+	}
+	.page-subtitle {
+		font-size: 12px;
+		color: #757575;
+		margin-top: 4px;
+	}
+	.server-status {
+		width: 34px;
+		height: 34px;
+		border-radius: 17px;
+		border: 1px solid #e3e3e3;
+		background-color: #ffffff;
+		align-items: center;
+		justify-content: center;
+	}
+	.server-dot {
+		width: 10px;
+		height: 10px;
+		border-radius: 5px;
+		background-color: #d33;
+	}
+	.server-status.online .server-dot {
+		background-color: #16a34a;
+	}
+	.server-status.offline .server-dot {
+		background-color: #d33;
 	}
 	.card {
 		background-color: #ffffff;
-		border: 1px solid #e4e8f0;
-		border-radius: 12px;
-		padding: 14px;
-		margin-bottom: 12px;
+		border: 1px solid #e3e3e3;
+		border-radius: 18px;
+		padding: 16px;
+		margin-bottom: 14px;
 	}
 	.card-title {
 		flex-direction: row;
@@ -154,10 +211,6 @@
 		font-size: 16px;
 		font-weight: 600;
 	}
-	.status {
-		font-size: 12px;
-		color: #6b7688;
-	}
 	.account-row {
 		flex-direction: row;
 		justify-content: space-between;
@@ -166,17 +219,17 @@
 	}
 	.account-text {
 		font-size: 12px;
-		color: #6b7688;
+		color: #757575;
 	}
 	.label {
-		font-size: 13px;
-		color: #6b7688;
+		font-size: 12px;
+		color: #757575;
 		margin-bottom: 6px;
 	}
 	.content-box {
-		background-color: #f8faff;
-		border: 1px solid #e4e8f0;
-		border-radius: 8px;
+		background-color: #fafafa;
+		border: 1px solid #e3e3e3;
+		border-radius: 12px;
 		padding: 12px;
 		min-height: 80px;
 		margin-bottom: 10px;
@@ -191,46 +244,73 @@
 	}
 	.muted {
 		font-size: 13px;
-		color: #6b7688;
+		color: #757575;
 	}
 	.btn {
-		border-radius: 8px;
+		box-sizing: border-box;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+		text-align: center;
+		border-radius: 12px;
 		font-size: 14px;
+		font-weight: 600;
 		padding: 10px 0;
-		border: 1px solid #e4e8f0;
+		border: 1px solid #e3e3e3;
 		background-color: #ffffff;
-		color: #1c2434;
+		color: #0b0b0b;
 	}
 	.btn.primary {
-		background-color: #4f6ef7;
-		border-color: #4f6ef7;
+		background-color: #111111;
+		border-color: #111111;
 		color: #ffffff;
+	}
+	.btn-text {
+		text-align: center;
 	}
 	.btn.block {
 		width: 100%;
 	}
 	.hint {
 		font-size: 11px;
-		color: #6b7688;
+		color: #757575;
 		text-align: center;
 		margin-top: 8px;
 	}
 	.empty {
 		align-items: center;
-		padding: 12px 0;
+		padding: 14px 0;
 	}
 	.empty text {
 		font-size: 13px;
-		color: #6b7688;
+		color: #757575;
+	}
+	.empty .btn {
+		margin-top: 10px;
 	}
 	.link {
 		font-size: 12px;
-		color: #4f6ef7;
+		font-weight: 600;
+		color: #0b0b0b;
+		border-bottom: 1px solid #0b0b0b;
+	}
+	.meta-row {
+		flex-direction: row;
+		align-items: center;
+		margin-bottom: 8px;
+	}
+	.clip-badge {
+		font-size: 11px;
+		color: #0b0b0b;
+		background-color: #f6f6f6;
+		border: 1px solid #e3e3e3;
+		border-radius: 6px;
+		padding: 2px 8px;
+		margin-right: 8px;
 	}
 	.meta {
 		font-size: 11px;
-		color: #6b7688;
-		margin-bottom: 6px;
+		color: #757575;
 	}
 	.latest .btn {
 		margin-top: 8px;

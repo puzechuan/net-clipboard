@@ -14,7 +14,16 @@
 		// 单条剪贴板内容长度上限（字符）
 		"MAX_CONTENT_LENGTH": "100000",
 		// PBKDF2 迭代次数（哈希串中会记录当时的值）
-		"PASSWORD_ITERATIONS": "60000"
+		"PASSWORD_ITERATIONS": "60000",
+		// 发信服务地址与固定的 SMTP 参数；敏感凭证通过 Secret / 本地 .dev.vars 提供
+		"MAIL_API_URL": "https://esend.zetai.site/email/send",
+		"MAIL_HOST": "smtp.163.com",
+		"MAIL_PORT": "465",
+		"MAIL_SSL": "true",
+		"MAIL_NICKNAME": "ZETAI剪切板",
+		// 验证码有效期（秒）与同邮箱发送间隔（秒）
+		"EMAIL_CODE_TTL": "600",
+		"EMAIL_CODE_COOLDOWN": "60"
 	},
 	"assets": {
 		// 静态资源根目录：html/、js/、css/、api/ 分目录存放
@@ -32,6 +41,7 @@
 		{
 			"binding": "DB",
 			"database_name": "net-clipboard-db",
+			"database_id": "7c7f71d0-588f-4dbc-801e-0fca4e68d175",
 			"migrations_dir": "migrations"
 		}
 	],

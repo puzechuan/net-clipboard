@@ -1,0 +1,159 @@
+<template>
+	<view class="page">
+		<view class="card">
+			<text class="label">服务器地址</text>
+			<input
+				class="input"
+				v-model="form.server"
+				placeholder="https://your-worker.workers.dev"
+				placeholder-class="placeholder"
+			/>
+			<text class="hint">后端 Worker 的根地址，以 http:// 或 https:// 开头，不要在末尾加 /</text>
+
+			<button class="btn primary block" :disabled="saving" @click="save">
+				<text class="btn-text">{{ saving ? "保存中…" : "保存" }}</text>
+			</button>
+			<button class="btn block" :disabled="testing" @click="testConnection">
+				<text class="btn-text">{{ testing ? "测试中…" : "测试连接" }}</text>
+			</button>
+		</view>
+
+		<view class="card about">
+			<text class="label">说明</text>
+			<text class="hint">更换服务器地址后，本机原有登录状态会失效，需要重新登录。</text>
+		</view>
+	</view>
+</template>
+
+<script setup>
+	import {
+		getSettings,
+		updateSettings,
+		checkServer,
+	} from "../../common/api.js";
+
+	const form = ref({ server: "" });
+	const saving = ref(false);
+	const testing = ref(false);
+
+	onShow(() => {
+		form.value.server = getSettings().server;
+	});
+
+	function normalize() {
+		return String(form.value.server || "").trim().replace(/\/+$/, "");
+	}
+
+	function validServer(server) {
+		return /^https?:\/\/.+/i.test(server);
+	}
+
+	function save() {
+		if (saving.value) return;
+		const server = normalize();
+		if (!validServer(server)) {
+			uni.showToast({ title: "请输入以 http:// 或 https:// 开头的地址", icon: "none" });
+			return;
+		}
+		saving.value = true;
+		form.value.server = server;
+		const old = getSettings().server;
+		if (server !== old) {
+			// 换了服务器，旧会话在新服务器上无效，清掉登录状态
+			updateSettings({ server: server, token: "", username: "" });
+			saving.value = false;
+			uni.showToast({ title: "已保存，请重新登录", icon: "none" });
+			setTimeout(() => {
+				uni.reLaunch({ url: "/pages/login/login" });
+			}, 400);
+		} else {
+			updateSettings({ server: server });
+			saving.value = false;
+			uni.showToast({ title: "已保存", icon: "success" });
+		}
+	}
+
+	async function testConnection() {
+		if (testing.value) return;
+		const server = normalize();
+		if (!validServer(server)) {
+			uni.showToast({ title: "请输入以 http:// 或 https:// 开头的地址", icon: "none" });
+			return;
+		}
+		testing.value = true;
+		const res = await checkServer(server);
+		testing.value = false;
+		if (res.ok) {
+			uni.showToast({ title: "连接成功", icon: "success" });
+		} else {
+			uni.showToast({ title: res.error || "连接失败", icon: "none" });
+		}
+	}
+</script>
+
+<style>
+	.page {
+		padding: 14px;
+	}
+	.card {
+		background-color: #ffffff;
+		border: 1px solid #e3e3e3;
+		border-radius: 18px;
+		padding: 16px;
+		margin-bottom: 14px;
+	}
+	.label {
+		display: block;
+		font-size: 13px;
+		font-weight: 600;
+		margin-bottom: 6px;
+	}
+	.input {
+		width: 100%;
+		box-sizing: border-box;
+		background-color: #fafafa;
+		border: 1px solid #e3e3e3;
+		border-radius: 12px;
+		padding: 10px 12px;
+		font-size: 14px;
+	}
+	.hint {
+		display: block;
+		font-size: 11px;
+		color: #757575;
+		margin-top: 6px;
+		line-height: 1.5;
+	}
+	.placeholder {
+		color: #a3a3a3;
+	}
+	.btn {
+		box-sizing: border-box;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+		text-align: center;
+		border-radius: 12px;
+		font-size: 14px;
+		font-weight: 600;
+		padding: 10px 0;
+		border: 1px solid #e3e3e3;
+		background-color: #ffffff;
+		color: #0b0b0b;
+		margin-top: 12px;
+	}
+	.btn.primary {
+		background-color: #111111;
+		border-color: #111111;
+		color: #ffffff;
+	}
+	.btn-text {
+		text-align: center;
+	}
+	.btn.block {
+		width: 100%;
+	}
+	.about .label {
+		margin-bottom: 4px;
+	}
+</style>

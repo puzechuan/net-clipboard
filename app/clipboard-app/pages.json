@@ -23,19 +23,31 @@
 			"style": {
 				"navigationBarTitleText": "登录"
 			}
+		},
+		{
+			"path": "pages/server/server",
+			"style": {
+				"navigationBarTitleText": "服务器地址"
+			}
+		},
+		{
+			"path": "pages/register/register",
+			"style": {
+				"navigationBarTitleText": "注册"
+			}
 		}
 	],
 	"globalStyle": {
 		"navigationBarTextStyle": "black",
 		"navigationBarTitleText": "剪贴板同步",
 		"navigationBarBackgroundColor": "#ffffff",
-		"backgroundColor": "#f4f6fb"
+		"backgroundColor": "#f6f6f6"
 	},
 	"tabBar": {
-		"color": "#6b7688",
-		"selectedColor": "#4f6ef7",
+		"color": "#757575",
+		"selectedColor": "#111111",
 		"backgroundColor": "#ffffff",
-		"borderStyle": "white",
+		"borderStyle": "black",
 		"list": [
 			{
 				"pagePath": "pages/index/index",

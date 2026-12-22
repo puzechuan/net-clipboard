@@ -1,20 +1,15 @@
 <template>
 	<view class="page">
+		<view class="icon-bar">
+			<view class="server-status" :class="serverOnline ? 'online' : 'offline'" @click="goServer">
+				<view class="server-dot"></view>
+			</view>
+		</view>
+
 		<view class="card">
 			<view class="account-row">
 				<text class="account-label">当前账号</text>
 				<text class="account-value">{{ username || "未登录" }}</text>
-			</view>
-
-			<view class="field">
-				<text class="label">服务器地址</text>
-				<input
-					class="input"
-					v-model="form.server"
-					placeholder="https://your-worker.workers.dev"
-					placeholder-class="placeholder"
-				/>
-				<text class="hint">后端 Worker 的根地址，不要在末尾加 /</text>
 			</view>
 
 			<view class="field">
@@ -28,15 +23,15 @@
 				<text class="hint">会显示在网页端历史记录中</text>
 			</view>
 
-			<button class="btn primary block" @click="save"><text>保存设置</text></button>
-			<button class="btn block" @click="testConnection"><text>测试连接</text></button>
-			<button v-if="loggedIn" class="btn danger block" @click="doLogout"><text>退出登录</text></button>
-			<button v-if="!loggedIn" class="btn block" @click="goLogin"><text>去登录</text></button>
+			<button class="btn primary block" @click="save"><text class="btn-text">保存设置</text></button>
+			<button class="btn block" @click="testConnection"><text class="btn-text">测试连接</text></button>
+			<button v-if="loggedIn" class="btn block" @click="doLogout"><text class="btn-text">退出登录</text></button>
+			<button v-if="!loggedIn" class="btn block" @click="goLogin"><text class="btn-text">去登录</text></button>
 		</view>
 
 		<view class="card about">
 			<text class="label">说明</text>
-			<text class="hint">账号登录状态与服务器地址仅保存在本机。退出登录会清除本机登录状态，再次同步需要重新登录。</text>
+			<text class="hint">账号登录状态与设备名称仅保存在本机；服务器地址可点击右上角状态图标设置。退出登录会清除本机登录状态，再次同步需要重新登录。</text>
 		</view>
 	</view>
 </template>
@@ -49,27 +44,36 @@
 		getMe,
 		logout,
 		clearSession,
+		probeServer,
 	} from "../../common/api.js";
 
-	const form = ref({ server: "", device: "" });
+	const form = ref({ device: "" });
+	const server = ref("");
 	const username = ref("");
 	const loggedIn = ref(false);
+	const serverOnline = ref(false);
+
+	async function refreshServerStatus() {
+		const res = await probeServer();
+		serverOnline.value = res.ok;
+	}
 
 	onShow(() => {
+		refreshServerStatus();
 		const settings = getSettings();
-		form.value = { server: settings.server, device: settings.device };
+		server.value = settings.server;
+		form.value = { device: settings.device };
 		username.value = settings.username;
 		loggedIn.value = isLoggedIn();
 	});
 
+	function goServer() {
+		uni.navigateTo({ url: "/pages/server/server" });
+	}
+
 	function persist() {
-		const server = String(form.value.server || "").trim().replace(/\/+$/, "");
-		if (!server) {
-			uni.showToast({ title: "请填写服务器地址", icon: "none" });
-			return null;
-		}
-		const saved = updateSettings({ server: server, device: String(form.value.device || "").trim() });
-		form.value = { server: saved.server, device: saved.device };
+		const saved = updateSettings({ device: String(form.value.device || "").trim() });
+		form.value = { device: saved.device };
 		return saved;
 	}
 
@@ -80,6 +84,10 @@
 
 	async function testConnection() {
 		if (!persist()) return;
+		if (!server.value) {
+			uni.showToast({ title: "请先设置服务器地址", icon: "none" });
+			return;
+		}
 		if (!isLoggedIn()) {
 			uni.showToast({ title: "请先登录账号", icon: "none" });
 			return;
@@ -113,14 +121,14 @@
 
 <style>
 	.page {
-		padding: 12px;
+		padding: 14px;
 	}
 	.card {
 		background-color: #ffffff;
-		border: 1px solid #e4e8f0;
-		border-radius: 12px;
-		padding: 14px;
-		margin-bottom: 12px;
+		border: 1px solid #e3e3e3;
+		border-radius: 18px;
+		padding: 16px;
+		margin-bottom: 14px;
 	}
 	.account-row {
 		flex-direction: row;
@@ -128,15 +136,41 @@
 		align-items: center;
 		padding-bottom: 12px;
 		margin-bottom: 14px;
-		border-bottom: 1px solid #eef0f5;
+		border-bottom: 1px solid #e3e3e3;
 	}
 	.account-label {
 		font-size: 13px;
-		color: #6b7688;
+		color: #757575;
 	}
 	.account-value {
 		font-size: 14px;
 		font-weight: 600;
+	}
+	.icon-bar {
+		flex-direction: row;
+		justify-content: flex-end;
+		margin-bottom: 10px;
+	}
+	.server-status {
+		width: 34px;
+		height: 34px;
+		border-radius: 17px;
+		border: 1px solid #e3e3e3;
+		background-color: #ffffff;
+		align-items: center;
+		justify-content: center;
+	}
+	.server-dot {
+		width: 10px;
+		height: 10px;
+		border-radius: 5px;
+		background-color: #d33;
+	}
+	.server-status.online .server-dot {
+		background-color: #16a34a;
+	}
+	.server-status.offline .server-dot {
+		background-color: #d33;
 	}
 	.field {
 		margin-bottom: 14px;
@@ -149,38 +183,45 @@
 	}
 	.input {
 		width: 100%;
-		background-color: #fbfcff;
-		border: 1px solid #e4e8f0;
-		border-radius: 8px;
+		box-sizing: border-box;
+		background-color: #fafafa;
+		border: 1px solid #e3e3e3;
+		border-radius: 12px;
 		padding: 10px 12px;
 		font-size: 14px;
 	}
 	.hint {
 		display: block;
 		font-size: 11px;
-		color: #6b7688;
+		color: #757575;
 		margin-top: 5px;
 		line-height: 1.5;
 	}
 	.placeholder {
-		color: #a8b0bf;
+		color: #a3a3a3;
 	}
 	.btn {
-		border-radius: 8px;
+		box-sizing: border-box;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+		text-align: center;
+		border-radius: 12px;
 		font-size: 14px;
+		font-weight: 600;
 		padding: 10px 0;
-		border: 1px solid #e4e8f0;
+		border: 1px solid #e3e3e3;
 		background-color: #ffffff;
-		color: #1c2434;
-		margin-top: 6px;
+		color: #0b0b0b;
+		margin-top: 8px;
 	}
 	.btn.primary {
-		background-color: #4f6ef7;
-		border-color: #4f6ef7;
+		background-color: #111111;
+		border-color: #111111;
 		color: #ffffff;
 	}
-	.btn.danger {
-		color: #e05260;
+	.btn-text {
+		text-align: center;
 	}
 	.btn.block {
 		width: 100%;

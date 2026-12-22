@@ -1,14 +1,20 @@
 <template>
 	<view class="page">
+		<view class="icon-bar">
+			<view class="server-status" :class="serverOnline ? 'online' : 'offline'" @click="goServer">
+				<view class="server-dot"></view>
+			</view>
+		</view>
+
 		<view v-if="!loggedIn" class="empty">
 			<text>请先登录账号</text>
-			<button class="btn primary" @click="goLogin"><text>去登录</text></button>
+			<button class="btn primary" @click="goLogin"><text class="btn-text">去登录</text></button>
 		</view>
 
 		<view v-else>
 			<view class="toolbar">
-				<button class="btn" @click="load(true)"><text>刷新</text></button>
-				<button class="btn danger" @click="clearAllItems"><text>清空</text></button>
+				<button class="btn" @click="load(true)"><text class="btn-text">刷新</text></button>
+				<button class="btn" @click="clearAllItems"><text class="btn-text">清空</text></button>
 			</view>
 
 			<view v-if="items.length === 0 && !loading" class="empty"><text>暂无历史记录</text></view>
@@ -16,17 +22,17 @@
 			<view v-for="item in items" :key="item.id" class="card">
 				<view class="meta">
 					<text class="badge">{{ item.content_type }}</text>
-					<text>{{ item.device || item.source }} · {{ timeAgo(item.created_at) }}</text>
+					<text class="meta-text">{{ item.device || item.source }} · {{ timeAgo(item.created_at) }}</text>
 				</view>
 				<text class="content-text">{{ item.content }}</text>
 				<view class="actions">
-					<button class="btn small" @click="copy(item)"><text>复制</text></button>
-					<button class="btn small danger" @click="remove(item)"><text>删除</text></button>
+					<button class="btn small" @click="copy(item)"><text class="btn-text">复制</text></button>
+					<button class="btn small" @click="remove(item)"><text class="btn-text">删除</text></button>
 				</view>
 			</view>
 
 			<button v-if="hasMore" class="btn block" :disabled="loading" @click="load(false)">
-				<text>{{ loading ? "加载中…" : "加载更多" }}</text>
+				<text class="btn-text">{{ loading ? "加载中…" : "加载更多" }}</text>
 			</button>
 		</view>
 	</view>
@@ -35,6 +41,7 @@
 <script setup>
 	import {
 		isLoggedIn,
+		probeServer,
 		getHistory,
 		deleteItem,
 		clearAll,
@@ -45,9 +52,19 @@
 	const items = ref([]);
 	const hasMore = ref(false);
 	const loading = ref(false);
+	const serverOnline = ref(false);
+
+	async function refreshServerStatus() {
+		const res = await probeServer();
+		serverOnline.value = res.ok;
+	}
 
 	function goLogin() {
 		uni.reLaunch({ url: "/pages/login/login" });
+	}
+
+	function goServer() {
+		uni.navigateTo({ url: "/pages/server/server" });
 	}
 
 	function timeAgo(iso) {
@@ -114,6 +131,7 @@
 	}
 
 	onShow(() => {
+		refreshServerStatus();
 		loggedIn.value = isLoggedIn();
 		if (!loggedIn.value) {
 			goLogin();
@@ -125,7 +143,33 @@
 
 <style>
 	.page {
-		padding: 12px;
+		padding: 14px;
+	}
+	.icon-bar {
+		flex-direction: row;
+		justify-content: flex-end;
+		margin-bottom: 10px;
+	}
+	.server-status {
+		width: 34px;
+		height: 34px;
+		border-radius: 17px;
+		border: 1px solid #e3e3e3;
+		background-color: #ffffff;
+		align-items: center;
+		justify-content: center;
+	}
+	.server-dot {
+		width: 10px;
+		height: 10px;
+		border-radius: 5px;
+		background-color: #d33;
+	}
+	.server-status.online .server-dot {
+		background-color: #16a34a;
+	}
+	.server-status.offline .server-dot {
+		background-color: #d33;
 	}
 	.toolbar {
 		flex-direction: row;
@@ -136,26 +180,28 @@
 	}
 	.card {
 		background-color: #ffffff;
-		border: 1px solid #e4e8f0;
-		border-radius: 12px;
-		padding: 12px;
-		margin-bottom: 10px;
+		border: 1px solid #e3e3e3;
+		border-radius: 18px;
+		padding: 14px;
+		margin-bottom: 12px;
 	}
 	.meta {
 		flex-direction: row;
 		align-items: center;
 		margin-bottom: 8px;
 	}
-	.meta text {
+	.badge {
 		font-size: 11px;
-		color: #6b7688;
+		color: #0b0b0b;
+		background-color: #f6f6f6;
+		border: 1px solid #e3e3e3;
+		border-radius: 6px;
+		padding: 2px 8px;
 		margin-right: 8px;
 	}
-	.badge {
-		background-color: #eef1ff;
-		color: #4f6ef7;
-		border-radius: 4px;
-		padding: 2px 6px;
+	.meta-text {
+		font-size: 11px;
+		color: #757575;
 	}
 	.content-text {
 		font-size: 14px;
@@ -169,35 +215,41 @@
 		margin-top: 10px;
 	}
 	.btn {
-		border-radius: 8px;
+		box-sizing: border-box;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+		text-align: center;
+		border-radius: 12px;
 		font-size: 13px;
+		font-weight: 600;
 		padding: 8px 0;
-		border: 1px solid #e4e8f0;
+		border: 1px solid #e3e3e3;
 		background-color: #ffffff;
-		color: #1c2434;
+		color: #0b0b0b;
 	}
 	.btn.primary {
-		background-color: #4f6ef7;
-		border-color: #4f6ef7;
+		background-color: #111111;
+		border-color: #111111;
 		color: #ffffff;
 	}
 	.btn.small {
 		padding: 5px 14px;
 		margin-right: 8px;
 	}
-	.btn.danger {
-		color: #e05260;
+	.btn-text {
+		text-align: center;
 	}
 	.btn.block {
 		width: 100%;
 	}
 	.empty {
 		align-items: center;
-		padding: 30px 0;
+		padding: 40px 12px;
 	}
 	.empty text {
 		font-size: 13px;
-		color: #6b7688;
+		color: #757575;
 	}
 	.empty .btn {
 		margin-top: 12px;

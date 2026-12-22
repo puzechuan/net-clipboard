@@ -1,11 +1,18 @@
 import { request } from "./request.js";
 
-// 用户服务：注册、登录、会话查询、退出、改密
+// 用户服务：邮箱验证码、注册、登录、会话查询、退出、改密
 
-export function register({ username, password }) {
+export function sendEmailCode({ email, purpose = "register" }) {
+	return request("/api/email-code", {
+		method: "POST",
+		body: { email, purpose },
+	});
+}
+
+export function register({ username, email, code, password }) {
 	return request("/api/register", {
 		method: "POST",
-		body: { username, password },
+		body: { username, email, code, password },
 	});
 }
 

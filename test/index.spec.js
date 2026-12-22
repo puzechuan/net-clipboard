@@ -1,5 +1,8 @@
-import { SELF } from "cloudflare:test";
+import { SELF, env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { hashSecret } from "../src/crypto.js";
+
+const TEST_CODE = "246810";
 
 function sessionCookie(response) {
 	const raw = response.headers.get("set-cookie");
@@ -8,18 +11,29 @@ function sessionCookie(response) {
 }
 
 async function postJson(path, body, headers = {}) {
-	const response = await SELF.fetch(`http://example.com${path}`, {
+	return SELF.fetch(`http://example.com${path}`, {
 		method: "POST",
 		headers: { "content-type": "application/json", ...headers },
 		body: JSON.stringify(body),
 	});
-	return response;
 }
 
-async function register(username, password = "correct-horse-battery") {
-	const response = await postJson("/api/register", { username, password });
+// 测试环境不真正发信：直接写入与生产相同哈希格式的验证码记录
+async function issueCode(email, purpose = "register", code = TEST_CODE, expiresAt = null) {
+	const now = Math.floor(Date.now() / 1000);
+	await env.DB.prepare(
+		"INSERT INTO email_codes (email, purpose, code_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)",
+	)
+		.bind(email, purpose, await hashSecret(code), expiresAt ?? now + 600, now)
+		.run();
+	return code;
+}
+
+async function register(username, password = "correct-horse-battery", email = `${username}@example.com`) {
+	const code = await issueCode(email);
+	const response = await postJson("/api/register", { username, email, code, password });
 	expect(response.status).toBe(201);
-	return { cookie: sessionCookie(response), body: await response.json() };
+	return { cookie: sessionCookie(response), body: await response.json(), email, code };
 }
 
 async function push(cookie, content, extra = {}) {
@@ -72,15 +86,38 @@ describe("公开接口与页面策略", () => {
 	});
 });
 
+describe("邮箱验证码", () => {
+	it("校验邮箱格式、已注册邮箱，并在未配置发信服务时清理记录", async () => {
+		expect((await postJson("/api/email-code", { email: "bad", purpose: "register" })).status).toBe(400);
+		expect((await postJson("/api/email-code", { email: "x@example.com", purpose: "reset" })).status).toBe(400);
+
+		await register("ivy");
+		const duplicate = await postJson("/api/email-code", { email: "ivy@example.com", purpose: "register" });
+		expect(duplicate.status).toBe(409);
+		expect((await duplicate.json()).error).toBe("该邮箱已注册，可直接登录");
+
+		// 测试环境未配置 MAIL_* 凭证：发信失败返回 503，且刚插入的验证码记录被删除
+		const fresh = "fresh@example.com";
+		const response = await postJson("/api/email-code", { email: fresh, purpose: "register" });
+		expect(response.status).toBe(503);
+		expect((await response.json()).error).toContain("邮件服务未配置");
+		const row = await env.DB.prepare("SELECT id FROM email_codes WHERE email = ?").bind(fresh).first();
+		expect(row).toBeNull();
+	});
+});
+
 describe("用户注册与登录", () => {
 	it("注册后写入会话 Cookie，可查询当前用户", async () => {
 		const { cookie, body } = await register("alice");
 		expect(body.user.username).toBe("alice");
+		expect(body.user.email).toBe("alice@example.com");
 		expect(body.token).toBeUndefined();
 
 		const me = await SELF.fetch("http://example.com/api/me", { headers: { cookie } });
 		expect(me.status).toBe(200);
-		expect((await me.json()).user.username).toBe("alice");
+		const meBody = await me.json();
+		expect(meBody.user.username).toBe("alice");
+		expect(meBody.user.email).toBe("alice@example.com");
 
 		// 已登录访问登录页会被送回首页
 		const loginPage = await SELF.fetch("http://example.com/login", {
@@ -91,20 +128,121 @@ describe("用户注册与登录", () => {
 		expect(loginPage.headers.get("location")).toBe("http://example.com/");
 	});
 
-	it("拒绝重复用户名、非法参数与错误密码", async () => {
+	it("拒绝重复用户名/邮箱、非法参数、错误验证码与错误密码", async () => {
 		await register("bob");
-		expect((await postJson("/api/register", { username: "bob", password: "another-password" })).status).toBe(409);
-		expect((await postJson("/api/register", { username: "ab", password: "another-password" })).status).toBe(400);
-		expect((await postJson("/api/register", { username: "bobby", password: "short" })).status).toBe(400);
+
+		const altEmail = "bob-alt@example.com";
+		const altCode = await issueCode(altEmail);
+		const dupUsername = await postJson("/api/register", {
+			username: "bob",
+			email: altEmail,
+			code: altCode,
+			password: "another-password",
+		});
+		expect(dupUsername.status).toBe(409);
+
+		const dupCode = await issueCode("bob@example.com");
+		const dupEmail = await postJson("/api/register", {
+			username: "bob-alt",
+			email: "bob@example.com",
+			code: dupCode,
+			password: "another-password",
+		});
+		expect(dupEmail.status).toBe(409);
+
+		expect(
+			(
+				await postJson("/api/register", {
+					username: "ab",
+					email: "ab@example.com",
+					code: "123456",
+					password: "another-password",
+				})
+			).status,
+		).toBe(400);
+		expect(
+			(
+				await postJson("/api/register", {
+					username: "bobby",
+					email: "bobby@example.com",
+					code: "123456",
+					password: "short",
+				})
+			).status,
+		).toBe(400);
+		expect(
+			(
+				await postJson("/api/register", {
+					username: "bobby2",
+					email: "not-an-email",
+					code: "123456",
+					password: "another-password",
+				})
+			).status,
+		).toBe(400);
+
+		// 错误验证码、过期验证码
+		const email = "bobby3@example.com";
+		await issueCode(email, "register", "111111");
+		expect(
+			(
+				await postJson("/api/register", {
+					username: "bobby3",
+					email,
+					code: "222222",
+					password: "another-password",
+				})
+			).status,
+		).toBe(400);
+
+		const expiredEmail = "expired@example.com";
+		await issueCode(expiredEmail, "register", TEST_CODE, Math.floor(Date.now() / 1000) - 10);
+		expect(
+			(
+				await postJson("/api/register", {
+					username: "expired-user",
+					email: expiredEmail,
+					code: TEST_CODE,
+					password: "another-password",
+				})
+			).status,
+		).toBe(400);
+
 		expect((await postJson("/api/login", { username: "bob", password: "wrong-password" })).status).toBe(401);
 	});
 
-	it("登录成功返回 Cookie，退出清空 Cookie", async () => {
+	it("验证码一次性使用：注册成功后再次使用同一验证码失败", async () => {
+		const email = "once@example.com";
+		const code = await issueCode(email);
+		const first = await postJson("/api/register", {
+			username: "once-user",
+			email,
+			code,
+			password: "another-password",
+		});
+		expect(first.status).toBe(201);
+
+		const second = await postJson("/api/register", {
+			username: "once-user-2",
+			email,
+			code,
+			password: "another-password",
+		});
+		expect(second.status).toBe(409);
+	});
+
+	it("登录成功返回 Cookie，支持用户名或邮箱登录，退出后失效", async () => {
 		await register("carol");
 		const login = await postJson("/api/login", { username: "carol", password: "correct-horse-battery" });
 		expect(login.status).toBe(200);
 		const cookie = sessionCookie(login);
 		expect(cookie).toContain("nc_session=");
+
+		const loginByEmail = await postJson("/api/login", {
+			username: "carol@example.com",
+			password: "correct-horse-battery",
+		});
+		expect(loginByEmail.status).toBe(200);
 
 		const logout = await postJson("/api/logout", {}, { cookie });
 		expect(logout.status).toBe(200);

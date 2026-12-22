@@ -30,6 +30,7 @@ export function publicUser(row) {
 	return {
 		id: row.id,
 		username: row.username,
+		email: row.email ?? null,
 		created_at: row.created_at,
 		is_admin: Boolean(row.is_admin),
 	};
