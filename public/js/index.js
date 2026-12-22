@@ -6,12 +6,12 @@ import { escapeHtml, toast } from "./auth-common.js";
 
 const $ = (selector) => document.querySelector(selector);
 const REFRESH_MS = 5000;
-const FILTER_KEY = "nc_device_filter";
+const SELECTED_KEY = "nc_selected_device";
 
 const state = {
 	user: null,
 	devices: [],
-	deviceFilter: "",
+	selectedDevice: "",
 	items: [],
 	hasMore: false,
 	loading: false,
@@ -19,7 +19,6 @@ const state = {
 	timer: null,
 	requestId: 0,
 	maxContentLength: 100000,
-	selectedItem: null,
 	mode: "view", // view | compose
 };
 
@@ -43,7 +42,7 @@ function pad(n) {
 	return String(n).padStart(2, "0");
 }
 
-// 与参考版式一致的本地时间：2026/12/22 14:53:39
+// 本地时间：2026/12/22 14:53:39
 function fmtDate(value) {
 	const ms = typeof value === "number" ? value * 1000 : new Date(value).getTime();
 	if (!Number.isFinite(ms)) return "";
@@ -51,12 +50,14 @@ function fmtDate(value) {
 	return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
-function firstLine(content) {
-	const line = String(content || "")
-		.split(/\r?\n/)
-		.map((s) => s.trim())
-		.find(Boolean);
-	return line || "（空内容）";
+function relativeTime(value) {
+	const ms = typeof value === "number" ? value * 1000 : new Date(value).getTime();
+	if (!Number.isFinite(ms)) return "";
+	const diff = Date.now() - ms;
+	if (diff < 60000) return "刚刚";
+	if (diff < 3600000) return `${Math.floor(diff / 60000)} 分钟前`;
+	if (diff < 86400000) return `${Math.floor(diff / 3600000)} 小时前`;
+	return `${Math.floor(diff / 86400000)} 天前`;
 }
 
 function charLabel(content) {
@@ -68,139 +69,134 @@ function currentDeviceName() {
 	return current?.device || "网页端";
 }
 
-function savedFilter() {
+function rememberDevice(device) {
 	try {
-		return sessionStorage.getItem(FILTER_KEY) || "";
-	} catch {
-		return "";
-	}
-}
-
-function rememberFilter(value) {
-	try {
-		if (value) sessionStorage.setItem(FILTER_KEY, value);
-		else sessionStorage.removeItem(FILTER_KEY);
+		if (device) sessionStorage.setItem(SELECTED_KEY, device);
+		else sessionStorage.removeItem(SELECTED_KEY);
 	} catch {
 		/* 无法访问 sessionStorage 时忽略 */
 	}
 }
 
-function renderFilter() {
-	const select = $("#deviceFilter");
-	const saved = savedFilter();
-	if (saved && !state.devices.some((d) => d.device === saved)) {
-		state.deviceFilter = "";
-		rememberFilter("");
+function savedDevice() {
+	try {
+		return sessionStorage.getItem(SELECTED_KEY) || "";
+	} catch {
+		return "";
 	}
-	select.innerHTML =
-		'<option value="">全部设备</option>' +
-		state.devices
-			.map(
-				(d) =>
-					`<option value="${escapeHtml(d.device)}"${d.device === state.deviceFilter ? " selected" : ""}>${escapeHtml(d.device)}${d.current ? "（当前）" : ""}</option>`,
-			)
-			.join("");
 }
 
-function renderList() {
-	const list = $("#entryList");
-	$("#totalCount").textContent = state.hasMore ? `已加载 ${state.items.length} 条` : `共 ${state.items.length} 条`;
+function pickDefaultDevice() {
+	const saved = savedDevice();
+	if (saved && state.devices.some((d) => d.device === saved)) return saved;
+	// 优先选择手机 App 设备，避免默认停在当前浏览器设备上看到空列表
+	const appDevice = state.devices.find((d) => d.client === "app");
+	if (appDevice) return appDevice.device;
+	return state.devices[0]?.device || "";
+}
 
-	if (state.items.length === 0) {
-		const message = state.loading
-			? "加载中…"
-			: state.devices.length
-				? "暂无剪贴板内容"
-				: "暂无已登录设备";
-		list.innerHTML = `<div class="empty">${message}</div>`;
+function ensureSelection() {
+	let next = state.selectedDevice;
+	if (!next || !state.devices.some((d) => d.device === next)) next = pickDefaultDevice();
+	const changed = next !== state.selectedDevice;
+	state.selectedDevice = next;
+	if (changed) rememberDevice(next);
+	return changed;
+}
+
+function renderDevices() {
+	$("#deviceCount").textContent = `共 ${state.devices.length} 台设备`;
+	const list = $("#deviceList");
+	if (state.devices.length === 0) {
+		list.innerHTML = '<div class="empty">暂无已登录设备</div>';
 		return;
 	}
-
-	const rows = state.items
-		.map((item) => {
-			const active = state.mode === "view" && state.selectedItem && item.id === state.selectedItem.id;
-			const meta = state.deviceFilter
-				? `${fmtDate(item.created_at)} · ${charLabel(item.content)}`
-				: `${item.device || item.source || "未知设备"} · ${fmtDate(item.created_at)} · ${charLabel(item.content)}`;
+	list.innerHTML = state.devices
+		.map((device) => {
+			const active = device.device === state.selectedDevice;
+			const meta = [
+				device.client === "app" ? "手机 App" : "网页端",
+				device.current ? "当前设备" : "",
+				`最近登录 ${relativeTime(device.last_login_at)}`,
+			]
+				.filter(Boolean)
+				.join(" · ");
 			return `
-			<button type="button" class="entry-item${active ? " active" : ""}" data-id="${item.id}" aria-pressed="${active ? "true" : "false"}">
-				<span class="entry-title">${escapeHtml(firstLine(item.content))}</span>
-				<span class="entry-meta">${escapeHtml(meta)}</span>
+			<button type="button" class="device-item${active ? " active" : ""}" data-device="${escapeHtml(device.device)}" aria-pressed="${active ? "true" : "false"}">
+				<span class="device-name">${escapeHtml(device.device || "未知设备")}</span>
+				<span class="device-meta">${escapeHtml(meta)}</span>
 			</button>`;
 		})
 		.join("");
-
-	const more = state.hasMore
-		? `<button type="button" class="load-more" data-action="load-more"${state.loading ? " disabled" : ""}>${state.loading ? "加载中…" : "加载更多"}</button>`
-		: "";
-	list.innerHTML = rows + more;
 }
 
-function renderDetail() {
-	const title = $("#detailTitle");
-	const meta = $("#detailMeta");
-	const content = $("#detailContent");
+function renderHistory() {
+	const title = $("#histTitle");
+	const meta = $("#histMeta");
+	const list = $("#histList");
 	const compose = $("#composeInput");
-	const empty = $("#detailEmpty");
 	const pill = $("#countPill");
-	const exportBtn = $("#exportBtn");
-	const hint = $("#composeHint");
-	const deleteBtn = $("#deleteBtn");
-	const cancelBtn = $("#cancelBtn");
-	const copyBtn = $("#copyBtn");
-	const saveBtn = $("#saveBtn");
+	const histFoot = $("#histFoot");
+	const composeFoot = $("#composeFoot");
 
 	if (state.mode === "compose") {
 		title.textContent = "新建剪贴板";
 		meta.textContent = `来源：网页端 · ${currentDeviceName()}`;
-		content.classList.add("hidden");
-		empty.classList.add("hidden");
+		list.classList.add("hidden");
 		compose.classList.remove("hidden");
 		pill.classList.remove("hidden");
 		pill.textContent = charLabel(compose.value);
-		exportBtn.classList.add("hidden");
-		hint.classList.remove("hidden");
-		deleteBtn.classList.add("hidden");
-		cancelBtn.classList.remove("hidden");
-		copyBtn.classList.add("hidden");
-		saveBtn.classList.remove("hidden");
+		histFoot.classList.add("hidden");
+		composeFoot.classList.remove("hidden");
 		return;
 	}
 
 	compose.classList.add("hidden");
-	hint.classList.add("hidden");
-	cancelBtn.classList.add("hidden");
-	saveBtn.classList.add("hidden");
+	pill.classList.add("hidden");
+	list.classList.remove("hidden");
+	histFoot.classList.remove("hidden");
+	composeFoot.classList.add("hidden");
 
-	const item = state.selectedItem;
-	if (!item) {
-		title.textContent = "剪贴板";
-		meta.textContent = "";
-		content.classList.add("hidden");
-		pill.classList.add("hidden");
-		empty.classList.remove("hidden");
-		empty.textContent = state.items.length ? "选择左侧条目查看内容" : "暂无剪贴板内容，点击左上角「新建」添加";
-		exportBtn.classList.add("hidden");
-		deleteBtn.classList.add("hidden");
-		copyBtn.classList.add("hidden");
+	title.textContent = state.selectedDevice ? `${state.selectedDevice} 的剪贴板` : "剪贴板";
+	meta.textContent = state.selectedDevice
+		? state.hasMore
+			? `已加载 ${state.items.length} 条记录`
+			: `共 ${state.items.length} 条记录`
+		: "";
+	$("#clearBtn").disabled = !state.selectedDevice;
+
+	if (!state.selectedDevice) {
+		list.innerHTML = `<div class="empty">${state.devices.length ? "请在左侧选择设备" : "暂无已登录设备"}</div>`;
+		return;
+	}
+	if (state.items.length === 0) {
+		list.innerHTML = `<div class="empty">${state.loading ? "加载中…" : "该设备暂无剪贴板内容"}</div>`;
 		return;
 	}
 
-	title.textContent = firstLine(item.content);
-	meta.textContent = `${item.device || item.source || "未知设备"} · ${fmtDate(item.created_at)}`;
-	empty.classList.add("hidden");
-	content.classList.remove("hidden");
-	content.textContent = item.content;
-	pill.classList.remove("hidden");
-	pill.textContent = charLabel(item.content);
-	exportBtn.classList.remove("hidden");
-	deleteBtn.classList.remove("hidden");
-	copyBtn.classList.remove("hidden");
+	const cards = state.items
+		.map(
+			(item) => `
+			<div class="hist-card">
+				<div class="hist-meta">${escapeHtml(fmtDate(item.created_at))} · ${escapeHtml(charLabel(item.content))}</div>
+				<div class="hist-preview">${escapeHtml(item.content)}</div>
+				<div class="hist-actions">
+					<button type="button" class="text-btn" data-action="copy-item" data-id="${item.id}">复制</button>
+					<button type="button" class="text-btn" data-action="export-item" data-id="${item.id}">导出</button>
+					<button type="button" class="text-btn danger-text" data-action="delete-item" data-id="${item.id}">删除</button>
+				</div>
+			</div>`,
+		)
+		.join("");
+	const more = state.hasMore
+		? `<button type="button" class="load-more" data-action="load-more"${state.loading ? " disabled" : ""}>${state.loading ? "加载中…" : "加载更多"}</button>`
+		: "";
+	list.innerHTML = cards + more;
 }
 
 function render() {
-	renderList();
-	renderDetail();
+	renderDevices();
+	renderHistory();
 }
 
 async function fetchDevices() {
@@ -215,66 +211,65 @@ async function fetchDevices() {
 	}
 }
 
-async function refreshHistory({ quiet = false, selectFirst = false } = {}) {
+async function refreshHistory({ quiet = false } = {}) {
+	const device = state.selectedDevice;
+	if (!device) {
+		state.items = [];
+		state.hasMore = false;
+		state.loading = false;
+		renderHistory();
+		return;
+	}
+
 	const requestId = ++state.requestId;
-	const filter = state.deviceFilter;
 	state.loading = true;
 	try {
-		const history = await getHistory({ limit: 20, device: filter || undefined });
-		if (requestId !== state.requestId || filter !== state.deviceFilter) return;
+		const history = await getHistory({ limit: 20, device });
+		if (requestId !== state.requestId || device !== state.selectedDevice) return;
 		state.items = history.items;
 		state.hasMore = history.hasMore;
 		state.loading = false;
-
-		if (state.mode === "view") {
-			const kept = state.selectedItem && state.items.find((i) => i.id === state.selectedItem.id);
-			if (kept) state.selectedItem = kept;
-			else if (selectFirst || !state.selectedItem) state.selectedItem = state.items[0] || null;
-			// 轮询时若选中条目不在第一页，保留缓存对象继续展示详情
-			if (state.items.length === 0) state.selectedItem = null;
-		}
-		render();
+		renderHistory();
 	} catch (error) {
 		if (handleAuthError(error)) return;
 		if (requestId !== state.requestId) return;
 		state.loading = false;
-		render();
+		renderHistory();
 		if (!quiet) toast(error.message || "加载失败", "error");
 	}
 }
 
 async function reloadAll() {
 	if (!(await fetchDevices())) return;
-	renderFilter();
+	const changed = ensureSelection();
+	renderDevices();
+	if (changed) {
+		state.requestId += 1;
+		state.items = [];
+		state.hasMore = false;
+		state.loading = false;
+		renderHistory();
+	}
 	await refreshHistory({ quiet: true });
 }
 
-function switchFilter(value) {
-	if (value === state.deviceFilter) return;
-	state.deviceFilter = value;
+function switchDevice(device) {
+	if (!device || device === state.selectedDevice) return;
+	state.selectedDevice = device;
 	state.requestId += 1;
 	state.items = [];
 	state.hasMore = false;
 	state.loading = false;
-	state.selectedItem = null;
-	rememberFilter(value);
+	rememberDevice(device);
 	render();
-	refreshHistory({ quiet: true, selectFirst: true });
-}
-
-function selectItem(id) {
-	const item = state.items.find((i) => String(i.id) === String(id));
-	if (!item) return;
-	state.mode = "view";
-	state.selectedItem = item;
-	render();
+	refreshHistory({ quiet: true });
 }
 
 function startPolling() {
 	stopPolling();
 	if (state.autoRefresh) {
 		state.timer = setInterval(() => {
-			if (document.visibilityState === "visible") refreshHistory({ quiet: true });
+			if (document.visibilityState === "visible" && state.mode === "view") refreshHistory({ quiet: true });
 		}, REFRESH_MS);
 	}
 }
@@ -300,35 +295,36 @@ async function copyText(text) {
 	}
 }
 
+function findItem(id) {
+	return state.items.find((i) => String(i.id) === String(id));
+}
+
 async function loadMore() {
-	if (state.loading || !state.hasMore || state.items.length === 0) return;
+	const device = state.selectedDevice;
+	if (!device || state.loading || !state.hasMore || state.items.length === 0) return;
 	state.loading = true;
-	renderList();
-	const filter = state.deviceFilter;
+	renderHistory();
 	try {
 		const before = state.items[state.items.length - 1].id;
-		const result = await getHistory({ limit: 20, before, device: filter || undefined });
-		if (filter !== state.deviceFilter) return;
+		const result = await getHistory({ limit: 20, before, device });
+		if (device !== state.selectedDevice) return;
 		state.items = state.items.concat(result.items);
 		state.hasMore = result.hasMore;
 	} catch (error) {
 		if (handleAuthError(error)) return;
 		toast(error.message || "加载失败", "error");
 	}
-	if (filter === state.deviceFilter) {
+	if (device === state.selectedDevice) {
 		state.loading = false;
-		render();
+		renderHistory();
 	}
 }
 
-async function removeSelected() {
-	const item = state.selectedItem;
-	if (!item) return;
+async function removeItem(id) {
 	try {
-		await deleteClip(item.id);
+		await deleteClip(id);
 		toast("已删除", "success");
-		state.selectedItem = null;
-		await refreshHistory({ quiet: true, selectFirst: true });
+		await refreshHistory({ quiet: true });
 	} catch (error) {
 		if (handleAuthError(error)) return;
 		toast(error.message || "删除失败", "error");
@@ -336,24 +332,23 @@ async function removeSelected() {
 }
 
 async function clearAllItems() {
-	const scope = state.deviceFilter;
-	const message = scope
-		? `确定清空设备「${scope}」的全部剪贴板记录吗？此操作不可撤销。`
-		: "确定清空当前账号的全部剪贴板记录吗？此操作不可撤销。";
-	if (!confirm(message)) return;
+	const device = state.selectedDevice;
+	if (!device) {
+		toast("请先在左侧选择设备", "error");
+		return;
+	}
+	if (!confirm(`确定清空设备「${device}」的全部剪贴板记录吗？此操作不可撤销。`)) return;
 	try {
-		const result = await clearClips(scope || undefined);
+		const result = await clearClips(device);
 		toast(`已清空 ${result.deleted} 条记录`, "success");
-		state.selectedItem = null;
-		await refreshHistory({ quiet: true, selectFirst: true });
+		await refreshHistory({ quiet: true });
 	} catch (error) {
 		if (handleAuthError(error)) return;
 		toast(error.message || "清空失败", "error");
 	}
 }
 
-function exportSelected() {
-	const item = state.selectedItem;
+function exportItem(item) {
 	if (!item) return;
 	const blob = new Blob([item.content], { type: "text/plain;charset=utf-8" });
 	const url = URL.createObjectURL(blob);
@@ -370,13 +365,13 @@ function exportSelected() {
 function enterCompose() {
 	state.mode = "compose";
 	$("#composeInput").value = "";
-	render();
+	renderHistory();
 	$("#composeInput").focus();
 }
 
 function exitCompose() {
 	state.mode = "view";
-	render();
+	renderHistory();
 }
 
 async function saveCompose() {
@@ -393,11 +388,19 @@ async function saveCompose() {
 	const saveBtn = $("#saveBtn");
 	saveBtn.disabled = true;
 	try {
-		const result = await pushClipboard({ content, source: "web", device: currentDeviceName() });
+		const device = currentDeviceName();
+		const result = await pushClipboard({ content, source: "web", device });
 		state.mode = "view";
+		// 新记录归属网页端设备：切换过去以便立即看到
+		if (state.devices.some((d) => d.device === device) && device !== state.selectedDevice) {
+			state.selectedDevice = device;
+			state.requestId += 1;
+			state.items = [];
+			state.hasMore = false;
+			rememberDevice(device);
+		}
 		await refreshHistory({ quiet: true });
-		state.selectedItem = result.item || state.items[0] || null;
-		render();
+		renderDevices();
 		toast(result.duplicate ? "内容已存在，已为你定位" : "已保存并同步", "success");
 	} catch (error) {
 		if (handleAuthError(error)) return;
@@ -419,9 +422,9 @@ async function loadConfig() {
 }
 
 document.addEventListener("click", (event) => {
-	const entry = event.target.closest(".entry-item");
-	if (entry) {
-		selectItem(entry.dataset.id);
+	const deviceButton = event.target.closest(".device-item");
+	if (deviceButton) {
+		switchDevice(deviceButton.dataset.device || "");
 		return;
 	}
 
@@ -437,11 +440,12 @@ document.addEventListener("click", (event) => {
 	} else if (action === "load-more") {
 		loadMore();
 	} else if (action === "copy-item") {
-		if (state.selectedItem) copyText(state.selectedItem.content);
+		const item = findItem(button.dataset.id);
+		if (item) copyText(item.content);
+	} else if (action === "export-item") {
+		exportItem(findItem(button.dataset.id));
 	} else if (action === "delete-item") {
-		removeSelected();
-	} else if (action === "export") {
-		exportSelected();
+		removeItem(Number(button.dataset.id));
 	} else if (action === "cancel-compose") {
 		exitCompose();
 	} else if (action === "save-compose") {
@@ -450,12 +454,9 @@ document.addEventListener("click", (event) => {
 });
 
 document.addEventListener("change", (event) => {
-	if (!event.target) return;
-	if (event.target.id === "autoRefresh") {
+	if (event.target && event.target.id === "autoRefresh") {
 		state.autoRefresh = event.target.checked;
 		startPolling();
-	} else if (event.target.id === "deviceFilter") {
-		switchFilter(event.target.value);
 	}
 });
 
@@ -481,11 +482,9 @@ async function boot() {
 
 	loadConfig();
 	if (await fetchDevices()) {
-		const saved = savedFilter();
-		state.deviceFilter = saved && state.devices.some((d) => d.device === saved) ? saved : "";
-		renderFilter();
+		ensureSelection();
 		render();
-		await refreshHistory({ quiet: true, selectFirst: true });
+		await refreshHistory({ quiet: true });
 		startPolling();
 	}
 }
