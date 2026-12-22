@@ -20,7 +20,7 @@
 	"d1_databases": [
 		{
 			"binding": "DB",
-			"database_name": "net-clipboard",
+			"database_name": "net-clipboard-db",
 			"migrations_dir": "migrations"
 		}
 	],
