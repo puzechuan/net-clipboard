@@ -42,9 +42,22 @@ export function logout() {
 	return request("/api/logout", { method: "POST" });
 }
 
-export function changePassword({ currentPassword, newPassword }) {
+export function changePassword({ code, newPassword }) {
 	return request("/api/me/password", {
 		method: "POST",
-		body: { currentPassword, newPassword },
+		body: { code, newPassword },
+	});
+}
+
+// 向当前账号绑定邮箱发送修改密码验证码
+export function sendChangePasswordCode() {
+	return request("/api/me/password/code", { method: "POST" });
+}
+
+// 找回密码：邮箱 + 验证码重置（会撤销该账号全部登录会话）
+export function resetPassword({ email, code, newPassword }) {
+	return request("/api/reset-password", {
+		method: "POST",
+		body: { email, code, newPassword },
 	});
 }

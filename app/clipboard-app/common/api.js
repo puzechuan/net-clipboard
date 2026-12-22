@@ -130,9 +130,27 @@ export function getMe() {
 	return request("/api/me");
 }
 
-// 修改用户名（会话按 user_id 关联，改名后当前设备不掉线）
-export function updateUsername(username) {
-	return request("/api/me/username", { method: "POST", data: { username: username } });
+// 向当前账号绑定邮箱发送修改密码验证码
+export function sendChangePasswordCode() {
+	return request("/api/me/password/code", { method: "POST" });
+}
+
+// 修改密码：邮箱验证码 + 新密码（当前设备保持登录）
+export function changePassword(code, newPassword) {
+	return request("/api/me/password", { method: "POST", data: { code: code, newPassword: newPassword } });
+}
+
+// 找回密码：向注册邮箱发送验证码（公开接口）
+export function sendResetCode(email) {
+	return request("/api/email-code", { method: "POST", data: { email: email, purpose: "reset" } });
+}
+
+// 找回密码：邮箱 + 验证码 + 新密码（成功后该账号全部会话失效）
+export function resetPassword(email, code, newPassword) {
+	return request("/api/reset-password", {
+		method: "POST",
+		data: { email: email, code: code, newPassword: newPassword },
+	});
 }
 
 // 当前账号的已登录设备（分页）；current 标记当前设备

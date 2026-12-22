@@ -46,6 +46,9 @@
 			</button>
 
 			<view class="auth-alt">
+				<text class="link" @click="goReset">忘记密码？</text>
+			</view>
+			<view class="auth-alt">
 				<text class="auth-alt-text">还没有账号？</text>
 				<text class="link" @click="goRegister">注册新账号</text>
 			</view>
@@ -84,6 +87,10 @@
 
 	function goRegister() {
 		uni.redirectTo({ url: "/pages/register/register" });
+	}
+
+	function goReset() {
+		uni.navigateTo({ url: "/pages/reset/reset" });
 	}
 
 	async function submit() {

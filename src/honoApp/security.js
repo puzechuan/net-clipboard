@@ -14,6 +14,7 @@ export const PUBLIC_ROUTES = [
 	{ method: "POST", pattern: /^\/api\/init$/ },
 	{ method: "POST", pattern: /^\/api\/email-code$/ },
 	{ method: "POST", pattern: /^\/api\/register$/ },
+	{ method: "POST", pattern: /^\/api\/reset-password$/ },
 	{ method: "POST", pattern: /^\/api\/login$/ },
 	{ method: "POST", pattern: /^\/api\/logout$/ },
 	{ method: "GET", pattern: /^\/api\/config$/ },
@@ -40,6 +41,8 @@ export const PAGE_ASSETS = new Map([
 	["/login.html", "/html/login.html"],
 	["/register", "/html/register.html"],
 	["/register.html", "/html/register.html"],
+	["/reset", "/html/reset.html"],
+	["/reset.html", "/html/reset.html"],
 	["/init", "/html/init.html"],
 	["/init.html", "/html/init.html"],
 ]);
@@ -51,7 +54,7 @@ const INIT_PAGE_ASSET = "/html/init.html";
 const PROTECTED_PAGES = new Set([INDEX_PAGE_ASSET, CONSOLE_PAGE_ASSET]);
 
 // 登录后才能访问会跳走的页面：已登录用户不必再看登录/注册页
-const AUTH_PAGES = new Set(["/html/login.html", "/html/register.html"]);
+const AUTH_PAGES = new Set(["/html/login.html", "/html/register.html", "/html/reset.html"]);
 
 // 允许匿名访问的静态资源白名单。
 // /api/*.js 是前端 API 模块，与后端 /api/* JSON 接口通过 .js 后缀区分。

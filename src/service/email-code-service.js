@@ -9,6 +9,25 @@ const HOURLY_LIMIT = 5;
 const DEFAULT_TTL = 600;
 const DEFAULT_COOLDOWN = 60;
 
+// 不同用途的邮件文案
+const PURPOSE_META = {
+	register: {
+		subject: "注册验证码",
+		intro: "请在注册页面输入下面的验证码完成注册",
+		footer: "如果你没有注册过剪贴板同步，请忽略这封邮件。",
+	},
+	reset: {
+		subject: "找回密码验证码",
+		intro: "你正在找回密码，请输入下面的验证码完成重置",
+		footer: "如果你没有尝试找回密码，请忽略这封邮件，你的账号仍然安全。",
+	},
+	"change-password": {
+		subject: "修改密码验证码",
+		intro: "你正在修改登录密码，请输入下面的验证码完成修改",
+		footer: "如果你没有尝试修改密码，请忽略这封邮件，并建议尽快检查账号安全。",
+	},
+};
+
 export class EmailCodeError extends Error {
 	constructor(message, status = 400, retryAfter = null) {
 		super(message);
@@ -94,10 +113,18 @@ export async function requestEmailCode(env, email, purpose) {
 	const id = Number(inserted.meta?.last_row_id);
 
 	try {
+		const meta = PURPOSE_META[purpose] || PURPOSE_META.register;
+		const ttlMinutes = Math.round(ttl / 60);
 		await sendMail(env, {
 			to: email,
-			subject: `【剪贴板同步】注册验证码 ${code}`,
-			html: verificationEmailHtml({ code, ttlMinutes: Math.round(ttl / 60) }),
+			subject: `【剪贴板同步】${meta.subject} ${code}`,
+			html: verificationEmailHtml({
+				code,
+				ttlMinutes,
+				title: meta.subject,
+				intro: `${meta.intro}，验证码 ${ttlMinutes} 分钟内有效。`,
+				footer: meta.footer,
+			}),
 		});
 	} catch (error) {
 		await env.DB.prepare("DELETE FROM email_codes WHERE id = ?").bind(id).run();

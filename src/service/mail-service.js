@@ -67,17 +67,19 @@ export async function sendMail(env, { to, subject, html }) {
 	return data;
 }
 
-// 与网页端一致的黑白风格验证码邮件正文
-export function verificationEmailHtml({ code, ttlMinutes }) {
+// 与网页端一致的黑白风格验证码邮件正文；标题/引导/提示按用途传入
+export function verificationEmailHtml({ code, ttlMinutes, title = "注册验证码", intro, footer }) {
+	const introText = intro || `请在注册页面输入下面的验证码完成注册，验证码 ${ttlMinutes} 分钟内有效。`;
+	const footerText = footer || "如果你没有注册过剪贴板同步，请忽略这封邮件。";
 	return `<!doctype html>
 <html lang="zh-CN">
 	<body style="margin:0;padding:32px 16px;background:#f4f4f4;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;color:#0b0b0b;">
 		<div style="max-width:480px;margin:0 auto;background:#ffffff;border:1px solid #e3e3e3;border-radius:24px;padding:32px;">
 			<div style="font-size:13px;letter-spacing:0.18em;text-transform:uppercase;color:#757575;">剪贴板同步 · Net Clipboard</div>
-			<h2 style="margin:14px 0 6px;font-size:22px;font-weight:700;">注册验证码</h2>
-			<p style="margin:0 0 22px;font-size:14px;line-height:1.7;color:#404040;">请在注册页面输入下面的验证码完成注册，验证码 ${ttlMinutes} 分钟内有效。</p>
+			<h2 style="margin:14px 0 6px;font-size:22px;font-weight:700;">${title}</h2>
+			<p style="margin:0 0 22px;font-size:14px;line-height:1.7;color:#404040;">${introText}</p>
 			<div style="background:#111111;color:#ffffff;border-radius:18px;padding:20px;text-align:center;font-size:32px;font-weight:700;letter-spacing:10px;font-variant-numeric:tabular-nums;">${code}</div>
-			<p style="margin:22px 0 0;font-size:13px;line-height:1.7;color:#757575;">如果你没有注册过剪贴板同步，请忽略这封邮件。<br />为保障账号安全，请勿把验证码转发给他人。</p>
+			<p style="margin:22px 0 0;font-size:13px;line-height:1.7;color:#757575;">${footerText}<br />为保障账号安全，请勿把验证码转发给他人。</p>
 		</div>
 		<p style="max-width:480px;margin:16px auto 0;text-align:center;font-size:12px;color:#9a9a9a;">此邮件由系统自动发送，请勿直接回复。</p>
 	</body>

@@ -53,7 +53,13 @@
 		{
 			"path": "pages/profile/profile",
 			"style": {
-				"navigationBarTitleText": "修改用户名"
+				"navigationBarTitleText": "账号与安全"
+			}
+		},
+		{
+			"path": "pages/reset/reset",
+			"style": {
+				"navigationBarTitleText": "找回密码"
 			}
 		},
 		{

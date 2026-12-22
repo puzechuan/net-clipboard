@@ -181,6 +181,10 @@ describe("公开接口与页面策略", () => {
 
 		const registerPage = await SELF.fetch("http://example.com/register");
 		expect(registerPage.status).toBe(200);
+
+		const resetPage = await SELF.fetch("http://example.com/reset");
+		expect(resetPage.status).toBe(200);
+		expect(await resetPage.text()).toContain("找回密码");
 	});
 
 	it("静态资源白名单放行脚本样式，其余路径 404", async () => {
@@ -190,6 +194,8 @@ describe("公开接口与页面策略", () => {
 		expect(css.status).toBe(200);
 		const consoleScript = await SELF.fetch("http://example.com/js/console.js");
 		expect(consoleScript.status).toBe(200);
+		const resetScript = await SELF.fetch("http://example.com/js/reset.js");
+		expect(resetScript.status).toBe(200);
 		const consoleCss = await SELF.fetch("http://example.com/css/console.css");
 		expect(consoleCss.status).toBe(200);
 		const image = await SELF.fetch("http://example.com/img/wallpaper.jpg");
@@ -231,7 +237,7 @@ describe("公开接口与页面策略", () => {
 describe("邮箱验证码", () => {
 	it("校验邮箱格式、已注册邮箱，并在未配置发信服务时清理记录", async () => {
 		expect((await postJson("/api/email-code", { email: "bad", purpose: "register" })).status).toBe(400);
-		expect((await postJson("/api/email-code", { email: "x@example.com", purpose: "reset" })).status).toBe(400);
+		expect((await postJson("/api/email-code", { email: "x@example.com", purpose: "unknown" })).status).toBe(400);
 
 		await register("ivy");
 		const duplicate = await postJson("/api/email-code", { email: "ivy@example.com", purpose: "register" });
@@ -428,48 +434,59 @@ describe("用户注册与登录", () => {
 		expect(bad.status).toBe(401);
 	});
 
-	it("修改密码后旧密码失效", async () => {
-		const { cookie } = await register("erin");
-		const wrong = await postJson(
-			"/api/me/password",
-			{ currentPassword: "wrong-password", newPassword: "new-password-123" },
-			{ cookie },
-		);
-		expect(wrong.status).toBe(401);
+	it("修改密码需绑定邮箱验证码：通过后旧密码失效、当前会话保持", async () => {
+		const { cookie, email } = await register("erin");
 
-		const ok = await postJson(
-			"/api/me/password",
-			{ currentPassword: "correct-horse-battery", newPassword: "new-password-123" },
-			{ cookie },
-		);
+		// 缺验证码 / 错误验证码 / 非法新密码
+		expect((await postJson("/api/me/password", { newPassword: "new-password-123" }, { cookie })).status).toBe(400);
+		await issueCode(email, "change-password", "111111");
+		expect((await postJson("/api/me/password", { code: "222222", newPassword: "new-password-123" }, { cookie })).status).toBe(400);
+		expect((await postJson("/api/me/password", { code: "111111", newPassword: "short" }, { cookie })).status).toBe(400);
+
+		const ok = await postJson("/api/me/password", { code: "111111", newPassword: "new-password-123" }, { cookie });
 		expect(ok.status).toBe(200);
 
 		expect((await postJson("/api/login", { username: "erin", password: "correct-horse-battery" })).status).toBe(401);
 		expect((await postJson("/api/login", { username: "erin", password: "new-password-123" })).status).toBe(200);
+
+		// 修改密码不影响当前会话；验证码一次性使用
+		expect((await SELF.fetch("http://example.com/api/me", { headers: { cookie } })).status).toBe(200);
+		expect((await postJson("/api/me/password", { code: "111111", newPassword: "another-password-1" }, { cookie })).status).toBe(400);
 	});
 
-	it("修改用户名：校验格式与重名，改名后会话保持、旧用户名失效", async () => {
-		const { cookie } = await register("judy");
+	it("修改密码验证码接口需登录，测试环境未配发信返回 503", async () => {
+		expect((await postJson("/api/me/password/code", {})).status).toBe(401);
+		const { cookie, email } = await register("erin-code");
+		const res = await postJson("/api/me/password/code", {}, { cookie });
+		expect(res.status).toBe(503);
+		const row = await env.DB.prepare(
+			"SELECT id FROM email_codes WHERE email = ? AND purpose = 'change-password'",
+		)
+			.bind(email)
+			.first();
+		expect(row).toBeNull();
+	});
 
-		expect((await postJson("/api/me/username", { username: "ab" }, { cookie })).status).toBe(400);
-		expect((await postJson("/api/me/username", { username: "bad name!" }, { cookie })).status).toBe(400);
-		expect((await postJson("/api/me/username", { username: "judy-2" })).status).toBe(401);
-		expect((await postJson("/api/me/username", { username: "root" }, { cookie })).status).toBe(409);
+	it("找回密码：邮箱验证码重置密码并撤销全部会话", async () => {
+		const { cookie, email } = await register("frank-reset");
 
-		const ok = await postJson("/api/me/username", { username: "judy-2" }, { cookie });
+		// 未注册邮箱：发码与重置均 404
+		expect((await postJson("/api/email-code", { email: "nobody@example.com", purpose: "reset" })).status).toBe(404);
+		expect(
+			(await postJson("/api/reset-password", { email: "nobody@example.com", code: "123456", newPassword: "new-password-123" })).status,
+		).toBe(404);
+
+		await issueCode(email, "reset", "111111");
+		expect((await postJson("/api/reset-password", { email, code: "222222", newPassword: "new-password-123" })).status).toBe(400);
+		expect((await postJson("/api/reset-password", { email, code: "111111", newPassword: "short" })).status).toBe(400);
+
+		const ok = await postJson("/api/reset-password", { email, code: "111111", newPassword: "new-password-123" });
 		expect(ok.status).toBe(200);
-		expect((await ok.json()).user.username).toBe("judy-2");
 
-		// 会话按 user_id 关联，改名后当前设备不掉线
-		const me = await SELF.fetch("http://example.com/api/me", { headers: { cookie } });
-		expect(me.status).toBe(200);
-		expect((await me.json()).user.username).toBe("judy-2");
-
-		expect((await postJson("/api/login", { username: "judy", password: "correct-horse-battery" })).status).toBe(401);
-		expect((await postJson("/api/login", { username: "judy-2", password: "correct-horse-battery" })).status).toBe(200);
-
-		// 改为当前用户名视为幂等成功
-		expect((await postJson("/api/me/username", { username: "judy-2" }, { cookie })).status).toBe(200);
+		// 旧会话全部撤销，旧密码失效，新密码可登录
+		expect((await SELF.fetch("http://example.com/api/me", { headers: { cookie } })).status).toBe(401);
+		expect((await postJson("/api/login", { username: "frank-reset", password: "correct-horse-battery" })).status).toBe(401);
+		expect((await postJson("/api/login", { username: "frank-reset", password: "new-password-123" })).status).toBe(200);
 	});
 });
 
@@ -772,7 +789,9 @@ describe("控制台", () => {
 		});
 		expect(sessionsRes.status).toBe(200);
 		const { sessions } = await sessionsRes.json();
-		const appSession = sessions.find((s) => s.client === "app" && s.device === "Pixel 9");
+		const appSession = sessions.find(
+			(s) => s.username === "console-target" && s.client === "app" && s.device === "Pixel 9",
+		);
 		expect(appSession).toBeTruthy();
 		expect(appSession.username).toBe("console-target");
 		expect(new Set(sessions.map((s) => s.username)).size).toBeGreaterThan(1);

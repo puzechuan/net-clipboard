@@ -1,73 +1,157 @@
 <template>
 	<view class="page">
 		<view class="card">
-			<text class="label">当前用户名</text>
+			<text class="label">当前登录身份</text>
 			<text class="current-name">{{ username || "-" }}</text>
-			<text v-if="email" class="hint">绑定邮箱：{{ email }}</text>
+			<view class="info-row">
+				<text class="info-label">账号类型</text>
+				<text class="info-value">{{ isAdmin ? "管理员" : "普通用户" }}</text>
+			</view>
+			<view class="info-row">
+				<text class="info-label">绑定邮箱</text>
+				<text class="info-value">{{ email || "未绑定" }}</text>
+			</view>
+			<view class="info-row">
+				<text class="info-label">注册时间</text>
+				<text class="info-value">{{ createdAt || "-" }}</text>
+			</view>
 		</view>
 
 		<view class="card">
-			<text class="label">新用户名</text>
+			<text class="label">修改密码</text>
+			<text class="hint">验证码将发送到绑定邮箱，验证通过后即可设置新密码。</text>
+
+			<view class="code-row">
+				<input
+					class="input code-input"
+					v-model="form.code"
+					placeholder="6 位数字验证码"
+					placeholder-class="placeholder"
+				/>
+				<view class="code-btn" :class="countdown > 0 ? 'code-btn-disabled' : ''" @click="sendCode">
+					<text class="code-btn-text">{{ countdown > 0 ? countdown + " 秒后重发" : "发送验证码" }}</text>
+				</view>
+			</view>
+
 			<input
-				class="input"
-				v-model="newName"
-				placeholder="3-32 位字母、数字、下划线或短横线"
+				class="input field-input"
+				v-model="form.password"
+				:password="true"
+				placeholder="新密码（至少 8 位）"
 				placeholder-class="placeholder"
 			/>
-			<text class="hint">修改后用新用户名登录；已登录的设备不受影响。</text>
+			<input
+				class="input field-input"
+				v-model="form.confirm"
+				:password="true"
+				placeholder="再次输入新密码"
+				placeholder-class="placeholder"
+			/>
+
 			<view class="submit-btn" @click="submit">
-				<text class="submit-btn-text">{{ saving ? "保存中…" : "保存修改" }}</text>
+				<text class="submit-btn-text">{{ saving ? "保存中…" : "确认修改" }}</text>
 			</view>
 		</view>
 	</view>
 </template>
 
 <script setup>
-	import { getSettings, updateSettings, isLoggedIn, getMe, updateUsername } from "../../common/api.js";
+	import {
+		getSettings,
+		updateSettings,
+		isLoggedIn,
+		getMe,
+		sendChangePasswordCode,
+		changePassword,
+	} from "../../common/api.js";
 
 	const username = ref("");
 	const email = ref("");
-	const newName = ref("");
+	const isAdmin = ref(false);
+	const createdAt = ref("");
+	const countdown = ref(0);
 	const saving = ref(false);
+	const form = ref({ code: "", password: "", confirm: "" });
+	let countdownTimer = null;
+
+	function startCountdown(seconds) {
+		if (countdownTimer) clearInterval(countdownTimer);
+		countdown.value = seconds;
+		countdownTimer = setInterval(() => {
+			countdown.value -= 1;
+			if (countdown.value <= 0) {
+				clearInterval(countdownTimer);
+				countdownTimer = null;
+			}
+		}, 1000);
+	}
+
+	function formatDate(seconds) {
+		if (!seconds) return "";
+		const d = new Date(Number(seconds) * 1000);
+		const pad = (n) => (n < 10 ? "0" + n : "" + n);
+		return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+	}
 
 	onShow(async () => {
 		if (!isLoggedIn()) {
 			uni.reLaunch({ url: "/pages/login/login" });
 			return;
 		}
-		const settings = getSettings();
-		username.value = settings.username;
+		username.value = getSettings().username;
 		const res = await getMe();
 		if (res.ok && res.data && res.data.user) {
-			username.value = res.data.user.username;
-			email.value = res.data.user.email || "";
-			updateSettings({ username: username.value });
+			const user = res.data.user;
+			username.value = user.username;
+			email.value = user.email || "";
+			isAdmin.value = Boolean(user.is_admin);
+			createdAt.value = formatDate(user.created_at);
+			updateSettings({ username: user.username });
 		} else if (res.unauthorized) {
 			uni.reLaunch({ url: "/pages/login/login" });
 		}
 	});
 
+	onUnload(() => {
+		if (countdownTimer) clearInterval(countdownTimer);
+	});
+
+	async function sendCode() {
+		if (countdown.value > 0) return;
+		const res = await sendChangePasswordCode();
+		if (res.ok) {
+			uni.showToast({ title: "验证码已发送至绑定邮箱", icon: "none" });
+			startCountdown(res.data && res.data.cooldown ? res.data.cooldown : 60);
+		} else if (res.unauthorized) {
+			uni.reLaunch({ url: "/pages/login/login" });
+		} else {
+			uni.showToast({ title: res.error || "发送失败", icon: "none" });
+		}
+	}
+
 	async function submit() {
 		if (saving.value) return;
-		const name = String(newName.value || "").trim();
-		if (!/^[A-Za-z0-9_-]{3,32}$/.test(name)) {
-			uni.showToast({ title: "用户名需为 3-32 位字母、数字、下划线或短横线", icon: "none" });
+		const code = String(form.value.code || "").trim();
+		const password = String(form.value.password || "");
+		const confirm = String(form.value.confirm || "");
+		if (!code) {
+			uni.showToast({ title: "请填写邮箱验证码", icon: "none" });
 			return;
 		}
-		if (name === username.value) {
-			uni.showToast({ title: "与当前用户名相同", icon: "none" });
+		if (password.length < 8 || password.length > 128) {
+			uni.showToast({ title: "新密码长度需在 8-128 位之间", icon: "none" });
+			return;
+		}
+		if (password !== confirm) {
+			uni.showToast({ title: "两次输入的密码不一致", icon: "none" });
 			return;
 		}
 		saving.value = true;
-		const res = await updateUsername(name);
+		const res = await changePassword(code, password);
 		saving.value = false;
-		if (res.ok && res.data && res.data.user) {
-			username.value = res.data.user.username;
-			updateSettings({ username: username.value });
-			uni.showToast({ title: "修改成功", icon: "success" });
-			setTimeout(() => {
-				uni.navigateBack();
-			}, 800);
+		if (res.ok) {
+			form.value = { code: "", password: "", confirm: "" };
+			uni.showToast({ title: "密码已修改", icon: "success" });
 		} else if (res.unauthorized) {
 			uni.reLaunch({ url: "/pages/login/login" });
 		} else {
@@ -94,12 +178,38 @@
 		margin-bottom: 6px;
 	}
 	.current-name {
-		font-size: 18px;
+		font-size: 20px;
 		font-weight: 600;
 		color: #0b0b0b;
+		margin-bottom: 10px;
+	}
+	.info-row {
+		flex-direction: row;
+		justify-content: space-between;
+		align-items: center;
+		padding: 8px 0;
+		border-top: 1px solid #f0f0f0;
+	}
+	.info-label {
+		font-size: 13px;
+		color: #757575;
+	}
+	.info-value {
+		font-size: 13px;
+		color: #0b0b0b;
+	}
+	.hint {
+		font-size: 11px;
+		color: #757575;
+		margin-bottom: 10px;
+		line-height: 1.5;
+	}
+	.code-row {
+		flex-direction: row;
+		align-items: center;
+		margin-bottom: 10px;
 	}
 	.input {
-		width: 100%;
 		box-sizing: border-box;
 		background-color: #fafafa;
 		border: 1px solid #e3e3e3;
@@ -107,11 +217,30 @@
 		padding: 10px 12px;
 		font-size: 14px;
 	}
-	.hint {
-		font-size: 11px;
-		color: #757575;
-		margin-top: 5px;
-		line-height: 1.5;
+	.code-input {
+		flex: 1;
+		width: 0;
+	}
+	.code-btn {
+		background-color: #111111;
+		border-radius: 12px;
+		padding: 10px 12px;
+		margin-left: 10px;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+	}
+	.code-btn-disabled {
+		background-color: #9a9a9a;
+	}
+	.code-btn-text {
+		color: #ffffff;
+		font-size: 12px;
+		font-weight: 600;
+	}
+	.field-input {
+		width: 100%;
+		margin-bottom: 10px;
 	}
 	.placeholder {
 		color: #a3a3a3;
@@ -120,7 +249,7 @@
 		background-color: #111111;
 		border-radius: 12px;
 		height: 42px;
-		margin-top: 12px;
+		margin-top: 4px;
 		flex-direction: row;
 		align-items: center;
 		justify-content: center;

@@ -34,22 +34,26 @@ function wantsToken(c) {
 }
 
 export function registerUserService(api) {
-	// 发送注册邮箱验证码
+	// 发送邮箱验证码：register 注册（需开放注册且邮箱未注册）；reset 找回密码（邮箱须已注册）
 	api.post("/email-code", async (c) => {
 		const { env } = c;
-		if (!(await allowRegistration(env))) return fail(c, 403, "当前暂未开放注册");
 		const body = await readJson(c);
 		if (!body) return fail(c, 400, "请求格式错误");
 
 		const email = normalizeEmail(body.email);
 		const purpose = String(body.purpose ?? "register");
-		if (purpose !== "register") return fail(c, 400, "purpose 参数无效");
+		if (purpose !== "register" && purpose !== "reset") return fail(c, 400, "purpose 参数无效");
 		if (!validEmail(email)) return fail(c, 400, "邮箱格式不正确");
 
 		const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ?")
 			.bind(email)
 			.first();
-		if (existing) return fail(c, 409, "该邮箱已注册，可直接登录");
+		if (purpose === "register") {
+			if (!(await allowRegistration(env))) return fail(c, 403, "当前暂未开放注册");
+			if (existing) return fail(c, 409, "该邮箱已注册，可直接登录");
+		} else if (!existing) {
+			return fail(c, 404, "该邮箱未注册");
+		}
 
 		try {
 			const result = await requestEmailCode(env, email, "register");
@@ -158,21 +162,30 @@ export function registerUserService(api) {
 		return c.json({ user: publicUser(user) });
 	});
 
+	// 修改密码：先校验发送到绑定邮箱的验证码（purpose change-password），当前会话保持登录
 	api.post("/me/password", async (c) => {
 		const userId = c.get("userId");
 		const body = await readJson(c);
 		if (!body) return fail(c, 400, "请求格式错误");
-		const currentPassword = String(body.currentPassword ?? "");
+		const code = String(body.code ?? "").trim();
 		const newPassword = String(body.newPassword ?? "");
 		if (!validPassword(newPassword)) {
 			return fail(c, 400, "新密码长度需在 8-128 位之间");
 		}
 
-		const user = await c.env.DB.prepare("SELECT password_hash FROM users WHERE id = ?")
+		const user = await c.env.DB.prepare("SELECT email FROM users WHERE id = ?")
 			.bind(userId)
 			.first();
-		if (!user || !(await verifySecret(currentPassword, user.password_hash))) {
-			return fail(c, 401, "当前密码错误");
+		if (!user) {
+			await signOut(c);
+			return fail(c, 401, "登录已失效");
+		}
+		if (!user.email) return fail(c, 400, "当前账号未绑定邮箱，无法验证身份");
+
+		try {
+			await consumeEmailCode(c.env, user.email, "change-password", code);
+		} catch (error) {
+			return failFromError(c, error);
 		}
 
 		const newHash = await hashSecret(newPassword, iterations(c.env));
@@ -182,38 +195,59 @@ export function registerUserService(api) {
 		return c.json({ ok: true });
 	});
 
-	// 修改用户名（会话按 user_id 关联，改名不影响已登录设备）
-	api.post("/me/username", async (c) => {
+	// 向当前账号绑定邮箱发送修改密码验证码
+	api.post("/me/password/code", async (c) => {
 		const userId = c.get("userId");
-		const body = await readJson(c);
-		if (!body) return fail(c, 400, "请求格式错误");
-		const username = String(body.username ?? "").trim();
-		if (!validUsername(username)) {
-			return fail(c, 400, "用户名需为 3-32 位字母、数字、下划线或短横线");
-		}
-
-		const taken = await c.env.DB.prepare("SELECT id FROM users WHERE username = ? AND id != ?")
-			.bind(username, userId)
-			.first();
-		if (taken) return fail(c, 409, "用户名已存在");
-
-		try {
-			await c.env.DB.prepare("UPDATE users SET username = ? WHERE id = ?")
-				.bind(username, userId)
-				.run();
-		} catch {
-			return fail(c, 409, "用户名已存在");
-		}
-
-		const user = await c.env.DB.prepare(
-			"SELECT id, username, email, created_at, is_admin FROM users WHERE id = ?",
-		)
+		const user = await c.env.DB.prepare("SELECT email FROM users WHERE id = ?")
 			.bind(userId)
 			.first();
 		if (!user) {
 			await signOut(c);
 			return fail(c, 401, "登录已失效");
 		}
-		return c.json({ user: publicUser(user) });
+		if (!user.email) return fail(c, 400, "当前账号未绑定邮箱，无法验证身份");
+
+		try {
+			const result = await requestEmailCode(c.env, user.email, "change-password");
+			return c.json({ ok: true, message: "验证码已发送至绑定邮箱", ...result });
+		} catch (error) {
+			if (error instanceof EmailCodeError) {
+				const payload = { error: error.message };
+				if (error.retryAfter) payload.retryAfter = error.retryAfter;
+				return c.json(payload, error.status);
+			}
+			return failFromError(c, error);
+		}
+	});
+
+	// 找回密码（公开）：邮箱 + 验证码重置密码，并撤销该账号全部登录会话
+	api.post("/reset-password", async (c) => {
+		const body = await readJson(c);
+		if (!body) return fail(c, 400, "请求格式错误");
+		const email = normalizeEmail(body.email);
+		const code = String(body.code ?? "").trim();
+		const newPassword = String(body.newPassword ?? "");
+		if (!validEmail(email)) return fail(c, 400, "邮箱格式不正确");
+		if (!validPassword(newPassword)) {
+			return fail(c, 400, "新密码长度需在 8-128 位之间");
+		}
+
+		const user = await c.env.DB.prepare("SELECT id FROM users WHERE email = ?")
+			.bind(email)
+			.first();
+		if (!user) return fail(c, 404, "该邮箱未注册");
+
+		try {
+			await consumeEmailCode(c.env, email, "reset", code);
+		} catch (error) {
+			return failFromError(c, error);
+		}
+
+		const newHash = await hashSecret(newPassword, iterations(c.env));
+		await c.env.DB.batch([
+			c.env.DB.prepare("UPDATE users SET password_hash = ? WHERE id = ?").bind(newHash, user.id),
+			c.env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(user.id),
+		]);
+		return c.json({ ok: true });
 	});
 }

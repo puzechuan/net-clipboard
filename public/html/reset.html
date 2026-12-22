@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<meta name="theme-color" content="#ffffff" />
+		<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23111111'/%3E%3Crect x='20' y='16' width='24' height='32' rx='5' fill='none' stroke='%23ffffff' stroke-width='4'/%3E%3Crect x='26' y='12' width='12' height='8' rx='3' fill='%23ffffff'/%3E%3C/svg%3E" />
+		<title>找回密码 · 剪贴板同步</title>
+		<link rel="stylesheet" href="/css/styles.css" />
+	</head>
+	<body class="auth-page">
+		<div class="backdrop" aria-hidden="true"></div>
+
+		<header class="topbar">
+			<div class="brand">
+				<span class="brand-mark" aria-hidden="true">
+					<svg viewBox="0 0 64 64" width="24" height="24" focusable="false">
+						<rect x="20" y="16" width="24" height="32" rx="5" fill="none" stroke="currentColor" stroke-width="4" />
+						<rect x="26" y="12" width="12" height="8" rx="3" fill="currentColor" />
+						<path d="M27 30h10M27 37h10" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" />
+					</svg>
+				</span>
+				<div>
+					<strong>剪贴板同步</strong>
+					<small>手机复制，这里粘贴</small>
+				</div>
+			</div>
+			<div class="account"></div>
+		</header>
+
+		<main class="container">
+			<section class="auth-wrap">
+				<div class="auth-card card">
+					<h1>找回密码</h1>
+					<p class="muted">向注册邮箱发送验证码，验证后即可设置新密码。</p>
+
+					<div id="authNotice" class="notice hidden"></div>
+
+					<form id="resetForm" autocomplete="on">
+						<label>
+							<span>注册邮箱</span>
+							<input id="email" name="email" type="email" autocomplete="email" placeholder="账号绑定的邮箱" required />
+						</label>
+						<label>
+							<span>邮箱验证码</span>
+							<div class="field-row">
+								<input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="6 位数字验证码" required />
+								<button id="sendCodeBtn" type="button" class="btn">获取验证码</button>
+							</div>
+						</label>
+						<label>
+							<span>新密码</span>
+							<input id="password" name="password" type="password" autocomplete="new-password" placeholder="至少 8 位" required />
+						</label>
+						<label>
+							<span>确认新密码</span>
+							<input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" placeholder="再次输入新密码" required />
+						</label>
+						<button id="resetSubmit" type="submit" class="btn primary block">重置密码</button>
+					</form>
+
+					<p class="auth-alt">想起密码了？<a class="link" id="loginLink" href="/login">去登录</a></p>
+				</div>
+			</section>
+		</main>
+
+		<div id="toast" class="toast hidden" role="status"></div>
+		<script type="module" src="/js/reset.js"></script>
+	</body>
+</html>

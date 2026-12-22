@@ -16,11 +16,13 @@ getConfig()
 		/* 取不到配置时不处理 */
 	});
 
-// 把 next 参数带到注册入口，注册完成后能回到原页面
+// 把 next 参数带到注册/找回密码入口，完成后能回到原页面
 const next = new URLSearchParams(location.search).get("next");
 if (next) {
 	const link = $("#registerLink");
 	if (link) link.href = `/register?next=${encodeURIComponent(next)}`;
+	const forgot = $("#forgotLink");
+	if (forgot) forgot.href = `/reset?next=${encodeURIComponent(next)}`;
 }
 
 // 已经登录的用户不需要停留在登录页
