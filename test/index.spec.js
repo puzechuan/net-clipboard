@@ -541,15 +541,42 @@ describe("控制台", () => {
 		expect(login.status).toBe(200);
 		const cookie2 = sessionCookie(login);
 
-		const listRes = await SELF.fetch("http://example.com/api/console/sessions", {
-			headers: { cookie: cookie2 },
-		});
-		expect(listRes.status).toBe(200);
-		const { sessions } = await listRes.json();
-		expect(sessions.length).toBe(2);
+		const page1Res = await SELF.fetch(
+			"http://example.com/api/console/sessions?page=1&page_size=1",
+			{ headers: { cookie: cookie2 } },
+		);
+		expect(page1Res.status).toBe(200);
+		const page1 = await page1Res.json();
+		expect(page1).toMatchObject({ total: 2, page: 1, page_size: 1, total_pages: 2 });
+		expect(page1.sessions.length).toBe(1);
+
+		const page2 = await (
+			await SELF.fetch("http://example.com/api/console/sessions?page=2&page_size=1", {
+				headers: { cookie: cookie2 },
+			})
+		).json();
+		expect(page2.sessions.length).toBe(1);
+
+		const sessions = [...page1.sessions, ...page2.sessions];
 		expect(sessions.filter((s) => s.current).length).toBe(1);
 		// 普通用户看不到其他用户信息
 		expect(sessions.every((s) => !("username" in s))).toBe(true);
+
+		// 非法分页参数
+		expect(
+			(
+				await SELF.fetch("http://example.com/api/console/sessions?page=0", {
+					headers: { cookie: cookie2 },
+				})
+			).status,
+		).toBe(400);
+		expect(
+			(
+				await SELF.fetch("http://example.com/api/console/sessions?page_size=999", {
+					headers: { cookie: cookie2 },
+				})
+			).status,
+		).toBe(400);
 
 		// 移除自己的另一台设备后，其 Cookie 立即失效
 		const other = sessions.find((s) => !s.current);
@@ -575,6 +602,21 @@ describe("控制台", () => {
 		});
 		expect(put.status).toBe(403);
 
+		// 再次登录后，「移除其他设备」一次性清除其他会话，当前设备保留
+		const login3 = await postJson("/api/login", {
+			username: "console-user",
+			password: "correct-horse-battery",
+		});
+		const cookie3 = sessionCookie(login3);
+		const bulk = await SELF.fetch("http://example.com/api/console/sessions", {
+			method: "DELETE",
+			headers: { cookie: cookie3 },
+		});
+		expect(bulk.status).toBe(200);
+		expect((await bulk.json()).deleted).toBe(1);
+		expect((await SELF.fetch("http://example.com/api/me", { headers: { cookie: cookie2 } })).status).toBe(401);
+		expect((await SELF.fetch("http://example.com/api/me", { headers: { cookie: cookie3 } })).status).toBe(200);
+
 		// 未登录 401
 		expect((await SELF.fetch("http://example.com/api/console/sessions")).status).toBe(401);
 	});
@@ -598,7 +640,7 @@ describe("控制台", () => {
 		const { token: appToken } = await appLogin.json();
 		expect(typeof appToken).toBe("string");
 
-		const sessionsRes = await SELF.fetch("http://example.com/api/console/sessions", {
+		const sessionsRes = await SELF.fetch("http://example.com/api/console/sessions?page=1&page_size=50", {
 			headers: { cookie: adminCookie },
 		});
 		expect(sessionsRes.status).toBe(200);
@@ -624,12 +666,21 @@ describe("控制台", () => {
 		expect(consolePage.status).toBe(200);
 		expect(await consolePage.text()).toContain("控制台");
 
-		// 用户列表
-		const usersRes = await SELF.fetch("http://example.com/api/console/users", {
+		// 用户列表（分页）
+		const usersRes = await SELF.fetch("http://example.com/api/console/users?page=1&page_size=50", {
 			headers: { cookie: adminCookie },
 		});
 		expect(usersRes.status).toBe(200);
 		const { users } = await usersRes.json();
+		const pagedUsers = await (
+			await SELF.fetch("http://example.com/api/console/users?page=1&page_size=2", {
+				headers: { cookie: adminCookie },
+			})
+		).json();
+		expect(pagedUsers.users.length).toBe(2);
+		expect(pagedUsers.page).toBe(1);
+		expect(pagedUsers.total).toBe(users.length);
+		expect(pagedUsers.total_pages).toBe(Math.ceil(users.length / 2));
 		const targetRow = users.find((u) => u.username === "console-target");
 		expect(targetRow).toMatchObject({ is_admin: false, disabled: false });
 		expect(targetRow.session_count).toBeGreaterThanOrEqual(2);
@@ -735,7 +786,11 @@ describe("控制台", () => {
 			).status,
 		).toBe(401);
 		const afterUsers = (
-			await (await SELF.fetch("http://example.com/api/console/users", { headers: { cookie: adminCookie } })).json()
+			await (
+				await SELF.fetch("http://example.com/api/console/users?page=1&page_size=50", {
+					headers: { cookie: adminCookie },
+				})
+			).json()
 		).users;
 		expect(afterUsers.some((u) => u.username === "console-target")).toBe(false);
 	});

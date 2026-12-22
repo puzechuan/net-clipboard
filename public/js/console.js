@@ -5,6 +5,7 @@ import {
 	deleteUser,
 	getSessions,
 	revokeSession,
+	revokeOtherSessions,
 	getConsoleSettings,
 	updateConsoleSettings,
 } from "../api/console-api.js";
@@ -12,11 +13,19 @@ import { escapeHtml, toast } from "./auth-common.js";
 import { mountUserMenu } from "./user-menu.js";
 
 const $ = (selector) => document.querySelector(selector);
+const PAGE_SIZE = 10;
 
 const state = {
 	user: null,
+	activeTab: "sessions",
 	sessions: [],
+	sessionsPage: 1,
+	sessionsTotalPages: 1,
+	sessionsTotal: 0,
 	users: [],
+	usersPage: 1,
+	usersTotalPages: 1,
+	usersTotal: 0,
 	allowRegistration: true,
 };
 
@@ -42,14 +51,26 @@ function formatTime(seconds) {
 	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+function selectTab(tab) {
+	const isAdmin = Boolean(state.user && state.user.is_admin);
+	const next = tab === "users" || tab === "settings" ? tab : "sessions";
+	state.activeTab = next === "sessions" || isAdmin ? next : "sessions";
+
+	document.querySelectorAll(".console-tabs .tab").forEach((button) => {
+		button.classList.toggle("active", button.dataset.tab === state.activeTab);
+		button.setAttribute("aria-selected", button.dataset.tab === state.activeTab ? "true" : "false");
+	});
+	document.querySelectorAll(".tab-panel").forEach((panel) => {
+		panel.classList.toggle("hidden", panel.dataset.panel !== state.activeTab);
+	});
+}
+
 function renderSessions() {
 	const list = $("#sessionsList");
 	const sessions = state.sessions;
 	const isAdmin = Boolean(state.user && state.user.is_admin);
-	$("#sessionCount").textContent = String(sessions.length);
-
-	const others = sessions.filter((session) => !session.current).length;
-	$("#revokeOthersBtn").classList.toggle("hidden", others === 0);
+	$("#sessionCount").textContent = String(state.sessionsTotal);
+	$("#revokeOthersBtn").classList.toggle("hidden", state.sessionsTotal <= 1);
 
 	if (sessions.length === 0) {
 		list.innerHTML = '<div class="empty">暂无已登录设备</div>';
@@ -92,10 +113,26 @@ function renderSessions() {
 		.join("");
 }
 
+function updatePager(prefix, { total, page, totalPages }) {
+	$(`#${prefix}Pager`).classList.toggle("hidden", total === 0);
+	$(`#${prefix}PagerInfo`).textContent = `共 ${total} 条`;
+	$(`#${prefix}PageText`).textContent = `${page} / ${totalPages}`;
+	$(`#${prefix}Prev`).disabled = page <= 1;
+	$(`#${prefix}Next`).disabled = page >= totalPages;
+}
+
+function renderSessionsPager() {
+	updatePager("sessions", {
+		total: state.sessionsTotal,
+		page: state.sessionsPage,
+		totalPages: state.sessionsTotalPages,
+	});
+}
+
 function renderUsers() {
 	const list = $("#usersList");
 	const users = state.users;
-	$("#userCount").textContent = String(users.length);
+	$("#userCount").textContent = String(state.usersTotal);
 
 	if (users.length === 0) {
 		list.innerHTML = '<div class="empty">暂无注册用户</div>';
@@ -137,6 +174,14 @@ function renderUsers() {
 		.join("");
 }
 
+function renderUsersPager() {
+	updatePager("users", {
+		total: state.usersTotal,
+		page: state.usersPage,
+		totalPages: state.usersTotalPages,
+	});
+}
+
 function renderSettings() {
 	const input = $("#allowRegistration");
 	input.checked = state.allowRegistration;
@@ -145,22 +190,37 @@ function renderSettings() {
 		: "当前已关闭注册，新用户无法发送验证码或注册账号，已注册用户登录不受影响。";
 }
 
-async function loadSessions({ quiet = false } = {}) {
+async function loadSessions(page = state.sessionsPage, { quiet = false } = {}) {
 	try {
-		const result = await getSessions();
+		const result = await getSessions({ page, pageSize: PAGE_SIZE });
+		const totalPages = Math.max(1, Number(result.total_pages) || 1);
+		// 当前页超出总页数（如删除了最后一页的唯一记录）时回退到最后一页
+		if (page > totalPages) return loadSessions(totalPages, { quiet });
+
 		state.sessions = result.sessions || [];
+		state.sessionsTotal = Number(result.total) || 0;
+		state.sessionsPage = Number(result.page) || page;
+		state.sessionsTotalPages = totalPages;
 		renderSessions();
+		renderSessionsPager();
 	} catch (error) {
 		if (handleAuthError(error)) return;
 		if (!quiet) toast(error.message || "加载设备失败", "error");
 	}
 }
 
-async function loadUsers({ quiet = false } = {}) {
+async function loadUsers(page = state.usersPage, { quiet = false } = {}) {
 	try {
-		const result = await getUsers();
+		const result = await getUsers({ page, pageSize: PAGE_SIZE });
+		const totalPages = Math.max(1, Number(result.total_pages) || 1);
+		if (page > totalPages) return loadUsers(totalPages, { quiet });
+
 		state.users = result.users || [];
+		state.usersTotal = Number(result.total) || 0;
+		state.usersPage = Number(result.page) || page;
+		state.usersTotalPages = totalPages;
 		renderUsers();
+		renderUsersPager();
 	} catch (error) {
 		if (handleAuthError(error)) return;
 		if (!quiet) toast(error.message || "加载用户失败", "error");
@@ -187,8 +247,8 @@ async function revokeOne(id) {
 			return;
 		}
 		toast("已移除该设备", "success");
-		await loadSessions({ quiet: true });
-		if (state.user.is_admin) await loadUsers({ quiet: true });
+		await loadSessions(state.sessionsPage, { quiet: true });
+		if (state.user.is_admin) await loadUsers(state.usersPage, { quiet: true });
 	} catch (error) {
 		if (handleAuthError(error)) return;
 		toast(error.message || "移除失败", "error");
@@ -196,23 +256,22 @@ async function revokeOne(id) {
 }
 
 async function revokeOthers() {
-	const targets = state.sessions.filter((session) => !session.current);
-	if (targets.length === 0) return;
+	const others = Math.max(0, state.sessionsTotal - 1);
+	if (others === 0) return;
 	const tip = state.user.is_admin
-		? `确定移除除当前设备外的全部 ${targets.length} 个已登录设备吗？`
-		: `确定移除除当前设备外的其他 ${targets.length} 个已登录设备吗？`;
+		? `确定移除除当前设备外的全部 ${others} 个已登录设备吗？`
+		: `确定移除除当前设备外的其他 ${others} 个已登录设备吗？`;
 	if (!confirm(tip)) return;
 	try {
-		for (const session of targets) {
-			await revokeSession(session.id);
-		}
-		toast(`已移除 ${targets.length} 个设备`, "success");
+		const result = await revokeOtherSessions();
+		toast(`已移除 ${result.deleted} 个设备`, "success");
+		state.sessionsPage = 1;
+		await loadSessions(1, { quiet: true });
+		if (state.user.is_admin) await loadUsers(state.usersPage, { quiet: true });
 	} catch (error) {
 		if (handleAuthError(error)) return;
 		toast(error.message || "移除失败", "error");
 	}
-	await loadSessions({ quiet: true });
-	if (state.user.is_admin) await loadUsers({ quiet: true });
 }
 
 async function toggleUser(id, disabled) {
@@ -221,8 +280,10 @@ async function toggleUser(id, disabled) {
 	try {
 		await updateUser(id, { disabled: next });
 		toast(next ? "已禁用该用户" : "已启用该用户", "success");
-		await loadUsers({ quiet: true });
-		await loadSessions({ quiet: true });
+		await Promise.all([
+			loadUsers(state.usersPage, { quiet: true }),
+			loadSessions(state.sessionsPage, { quiet: true }),
+		]);
 	} catch (error) {
 		if (handleAuthError(error)) return;
 		toast(error.message || "操作失败", "error");
@@ -234,8 +295,10 @@ async function removeUser(id, name) {
 	try {
 		await deleteUser(id);
 		toast("已删除该用户", "success");
-		await loadUsers({ quiet: true });
-		await loadSessions({ quiet: true });
+		await Promise.all([
+			loadUsers(state.usersPage, { quiet: true }),
+			loadSessions(state.sessionsPage, { quiet: true }),
+		]);
 	} catch (error) {
 		if (handleAuthError(error)) return;
 		toast(error.message || "删除失败", "error");
@@ -260,13 +323,27 @@ async function changeRegistration(enabled) {
 }
 
 document.addEventListener("click", (event) => {
+	const tabButton = event.target.closest("[data-tab]");
+	if (tabButton) {
+		selectTab(tabButton.dataset.tab);
+		return;
+	}
+
 	const button = event.target.closest("[data-action]");
 	if (!button) return;
 	const action = button.dataset.action;
 	if (action === "refresh-sessions") {
-		loadSessions();
+		loadSessions(state.sessionsPage);
 	} else if (action === "refresh-users") {
-		loadUsers();
+		loadUsers(state.usersPage);
+	} else if (action === "sessions-prev") {
+		if (state.sessionsPage > 1) loadSessions(state.sessionsPage - 1);
+	} else if (action === "sessions-next") {
+		if (state.sessionsPage < state.sessionsTotalPages) loadSessions(state.sessionsPage + 1);
+	} else if (action === "users-prev") {
+		if (state.usersPage > 1) loadUsers(state.usersPage - 1);
+	} else if (action === "users-next") {
+		if (state.usersPage < state.usersTotalPages) loadUsers(state.usersPage + 1);
 	} else if (action === "revoke-session") {
 		revokeOne(button.dataset.id);
 	} else if (action === "revoke-others") {
@@ -302,13 +379,14 @@ async function boot() {
 	document.querySelectorAll(".admin-only").forEach((el) => {
 		el.classList.toggle("hidden", !isAdmin);
 	});
+	selectTab("sessions");
 	$("#consoleHint").textContent = isAdmin
-		? "管理注册用户、已登录设备和系统设置。"
-		: "管理当前账号已登录的设备。";
+		? "分页管理注册用户、已登录设备和系统设置。"
+		: "分页管理当前账号已登录的设备。";
 
-	await loadSessions({ quiet: true });
+	await loadSessions(1, { quiet: true });
 	if (isAdmin) {
-		await Promise.all([loadUsers({ quiet: true }), loadSettings()]);
+		await Promise.all([loadUsers(1, { quiet: true }), loadSettings()]);
 	}
 }
 

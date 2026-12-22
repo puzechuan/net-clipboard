@@ -37,8 +37,14 @@
 				<p class="muted" id="consoleHint">管理已登录的设备。</p>
 			</div>
 
+			<div class="tabs console-tabs" role="tablist">
+				<button type="button" class="tab active" data-tab="sessions" role="tab">已登录的设备</button>
+				<button type="button" class="tab admin-only hidden" data-tab="users" role="tab">注册用户</button>
+				<button type="button" class="tab admin-only hidden" data-tab="settings" role="tab">系统设置</button>
+			</div>
+
 			<div class="console-stack">
-				<section class="card" id="sessionsSection">
+				<section class="card tab-panel" data-panel="sessions">
 					<div class="card-title">
 						<h2>已登录的设备</h2>
 						<div class="toolbar">
@@ -48,9 +54,17 @@
 						</div>
 					</div>
 					<div class="console-list" id="sessionsList"></div>
+					<div class="pager hidden" id="sessionsPager">
+						<span class="pager-info" id="sessionsPagerInfo">共 0 条</span>
+						<div class="pager-controls">
+							<button type="button" class="btn small" id="sessionsPrev" data-action="sessions-prev">上一页</button>
+							<span class="pager-page" id="sessionsPageText">1 / 1</span>
+							<button type="button" class="btn small" id="sessionsNext" data-action="sessions-next">下一页</button>
+						</div>
+					</div>
 				</section>
 
-				<section class="card admin-only hidden" id="usersSection">
+				<section class="card tab-panel admin-only hidden" data-panel="users">
 					<div class="card-title">
 						<h2>注册用户</h2>
 						<div class="toolbar">
@@ -59,9 +73,17 @@
 						</div>
 					</div>
 					<div class="console-list" id="usersList"></div>
+					<div class="pager hidden" id="usersPager">
+						<span class="pager-info" id="usersPagerInfo">共 0 条</span>
+						<div class="pager-controls">
+							<button type="button" class="btn small" id="usersPrev" data-action="users-prev">上一页</button>
+							<span class="pager-page" id="usersPageText">1 / 1</span>
+							<button type="button" class="btn small" id="usersNext" data-action="users-next">下一页</button>
+						</div>
+					</div>
 				</section>
 
-				<section class="card admin-only hidden" id="settingsSection">
+				<section class="card tab-panel admin-only hidden" data-panel="settings">
 					<div class="card-title">
 						<h2>系统设置</h2>
 					</div>

@@ -1,9 +1,32 @@
 // 控制台服务：管理员管理注册用户与注册开关，管理员和普通用户管理已登录设备。
 
-import { fail, nowSeconds, readJson } from "../honoApp/http.js";
+import { fail, nowSeconds, parsePositiveInt, readJson } from "../honoApp/http.js";
 import { allowRegistration, setSetting } from "./config-service.js";
 
 const SESSION_ID_LENGTH = 16;
+const DEFAULT_PAGE_SIZE = 10;
+const MAX_PAGE_SIZE = 50;
+
+// 解析 page / page_size 查询参数；非法值返回 null
+function parsePaging(c) {
+	const url = new URL(c.req.url);
+	const rawPage = url.searchParams.get("page");
+	const rawSize = url.searchParams.get("page_size");
+	const page = rawPage === null || rawPage === "" ? 1 : parsePositiveInt(rawPage);
+	const pageSize = rawSize === null || rawSize === "" ? DEFAULT_PAGE_SIZE : parsePositiveInt(rawSize);
+	if (page === null || page === undefined) return null;
+	if (pageSize === null || pageSize === undefined || pageSize > MAX_PAGE_SIZE) return null;
+	return { page, pageSize, offset: (page - 1) * pageSize };
+}
+
+function pagingMeta(total, page, pageSize) {
+	return {
+		total,
+		page,
+		page_size: pageSize,
+		total_pages: Math.max(1, Math.ceil(total / pageSize)),
+	};
+}
 
 async function currentUser(c) {
 	return c.env.DB.prepare(
@@ -25,24 +48,38 @@ function parseId(value) {
 }
 
 export function registerConsoleService(api) {
-	// 已登录设备列表：管理员看全部（带用户名），普通用户只看自己的
+	// 已登录设备列表（分页）：管理员看全部（带用户名），普通用户只看自己的
 	api.get("/console/sessions", async (c) => {
 		const me = await currentUser(c);
 		if (!me) return fail(c, 401, "登录已失效");
+		const paging = parsePaging(c);
+		if (!paging) return fail(c, 400, "分页参数无效");
 
 		const now = nowSeconds();
 		const currentId = String(c.get("sessionHash") || "").slice(0, SESSION_ID_LENGTH);
-		const base = `
-			SELECT substr(s.token_hash, 1, ${SESSION_ID_LENGTH}) AS id,
-			       s.user_id, u.username, s.client, s.device, s.ip,
-			       s.created_at, s.expires_at
-			FROM sessions s JOIN users u ON u.id = s.user_id
-			WHERE s.expires_at > ?`;
+		const where = me.is_admin
+			? "WHERE s.expires_at > ?"
+			: "WHERE s.expires_at > ? AND s.user_id = ?";
+		const scopeParams = me.is_admin ? [now] : [now, me.id];
 
-		const statement = me.is_admin
-			? c.env.DB.prepare(`${base} ORDER BY s.created_at DESC`).bind(now)
-			: c.env.DB.prepare(`${base} AND s.user_id = ? ORDER BY s.created_at DESC`).bind(now, me.id);
-		const { results } = await statement.all();
+		const countRow = await c.env.DB.prepare(
+			`SELECT COUNT(*) AS count FROM sessions s JOIN users u ON u.id = s.user_id ${where}`,
+		)
+			.bind(...scopeParams)
+			.first();
+		const total = Number(countRow?.count) || 0;
+
+		const { results } = await c.env.DB.prepare(
+			`SELECT substr(s.token_hash, 1, ${SESSION_ID_LENGTH}) AS id,
+			        s.user_id, u.username, s.client, s.device, s.ip,
+			        s.created_at, s.expires_at
+			 FROM sessions s JOIN users u ON u.id = s.user_id
+			 ${where}
+			 ORDER BY s.created_at DESC, s.token_hash ASC
+			 LIMIT ? OFFSET ?`,
+		)
+			.bind(...scopeParams, paging.pageSize, paging.offset)
+			.all();
 
 		const sessions = (results || []).map((row) => ({
 			id: row.id,
@@ -55,7 +92,23 @@ export function registerConsoleService(api) {
 			expires_at: row.expires_at,
 			current: row.id === currentId,
 		}));
-		return c.json({ sessions });
+		return c.json({ sessions, ...pagingMeta(total, paging.page, paging.pageSize) });
+	});
+
+	// 移除当前账号的其他全部已登录设备（管理员则移除全局除当前设备外的所有会话）
+	api.delete("/console/sessions", async (c) => {
+		const me = await currentUser(c);
+		if (!me) return fail(c, 401, "登录已失效");
+
+		const currentHash = String(c.get("sessionHash") || "");
+		const result = me.is_admin
+			? await c.env.DB.prepare("DELETE FROM sessions WHERE token_hash != ?")
+					.bind(currentHash)
+					.run()
+			: await c.env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?")
+					.bind(me.id, currentHash)
+					.run();
+		return c.json({ ok: true, deleted: result.meta?.changes || 0 });
 	});
 
 	// 移除某个已登录设备（删除对应会话，令其登录态立即失效）
@@ -81,19 +134,25 @@ export function registerConsoleService(api) {
 		return c.json({ ok: true, deleted: result.meta.changes, current });
 	});
 
-	// 管理员：注册用户列表
+	// 管理员：注册用户列表（分页）
 	api.get("/console/users", async (c) => {
 		const admin = await requireAdmin(c);
 		if (!admin) return fail(c, 403, "仅管理员可操作");
+		const paging = parsePaging(c);
+		if (!paging) return fail(c, 400, "分页参数无效");
 
 		const now = nowSeconds();
+		const countRow = await c.env.DB.prepare("SELECT COUNT(*) AS count FROM users").first();
+		const total = Number(countRow?.count) || 0;
+
 		const { results } = await c.env.DB.prepare(
 			`SELECT u.id, u.username, u.email, u.is_admin, u.disabled, u.created_at,
 			        (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND s.expires_at > ?) AS session_count
 			 FROM users u
-			 ORDER BY u.is_admin DESC, u.id ASC`,
+			 ORDER BY u.is_admin DESC, u.id ASC
+			 LIMIT ? OFFSET ?`,
 		)
-			.bind(now)
+			.bind(now, paging.pageSize, paging.offset)
 			.all();
 
 		const users = (results || []).map((row) => ({
@@ -105,7 +164,7 @@ export function registerConsoleService(api) {
 			created_at: row.created_at,
 			session_count: Number(row.session_count) || 0,
 		}));
-		return c.json({ users });
+		return c.json({ users, ...pagingMeta(total, paging.page, paging.pageSize) });
 	});
 
 	// 管理员：禁用 / 启用普通用户（禁用时同时撤销该用户所有登录设备）

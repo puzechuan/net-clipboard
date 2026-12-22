@@ -6,6 +6,37 @@
 	gap: 22px;
 }
 
+.console-tabs {
+	margin-bottom: 18px;
+}
+
+/* 列表分页条 */
+.pager {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	margin-top: 14px;
+	padding-top: 12px;
+	border-top: 1px solid var(--border);
+}
+.pager-info {
+	font-size: 12px;
+	color: var(--muted);
+}
+.pager-controls {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.pager-page {
+	font-size: 12px;
+	color: var(--muted);
+	min-width: 46px;
+	text-align: center;
+}
+
 .console-list {
 	display: flex;
 	flex-direction: column;
