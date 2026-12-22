@@ -190,7 +190,8 @@
 		color: #757575;
 	}
 	.remove-btn {
-		border: 1px solid #e3e3e3;
+		background-color: #dd3333;
+		border: 1px solid #dd3333;
 		border-radius: 10px;
 		padding: 4px 14px;
 		flex-direction: row;
@@ -199,7 +200,7 @@
 	}
 	.remove-btn-text {
 		font-size: 12px;
-		color: #0b0b0b;
+		color: #ffffff;
 	}
 	.more-btn {
 		border: 1px solid #e3e3e3;
