@@ -311,8 +311,6 @@ async function loadConfig() {
 	} catch {
 		/* 取不到配置时使用默认值 */
 	}
-	$("#limitHint").textContent =
-		`在左侧选择已登录的设备，查看该设备同步的剪贴板内容 · 单条上限 ${state.maxContentLength.toLocaleString()} 字符`;
 }
 
 document.addEventListener("click", (event) => {
