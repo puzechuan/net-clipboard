@@ -161,7 +161,7 @@
 			createdAt.value = formatDate(user.created_at);
 			updateSettings({ username: user.username });
 		} else if (res.unauthorized) {
-			uni.reLaunch({ url: "/pages/login/login" });
+			// api.js 已统一提示「登录已过期」并跳转登录页
 		}
 	});
 
@@ -177,7 +177,7 @@
 			uni.showToast({ title: "验证码已发送至绑定邮箱", icon: "none" });
 			startCountdown(res.data && res.data.cooldown ? res.data.cooldown : 60);
 		} else if (res.unauthorized) {
-			uni.reLaunch({ url: "/pages/login/login" });
+			// api.js 已统一提示「登录已过期」并跳转登录页
 		} else {
 			uni.showToast({ title: res.error || "发送失败", icon: "none" });
 		}
@@ -207,7 +207,7 @@
 			form.value = { code: "", password: "", confirm: "" };
 			uni.showToast({ title: "密码已修改", icon: "success" });
 		} else if (res.unauthorized) {
-			uni.reLaunch({ url: "/pages/login/login" });
+			// api.js 已统一提示「登录已过期」并跳转登录页
 		} else {
 			uni.showToast({ title: res.error || "修改失败", icon: "none" });
 		}
@@ -230,7 +230,7 @@
 			uni.showToast({ title: "验证码已发送至新邮箱", icon: "none" });
 			startEmailCountdown(res.data && res.data.cooldown ? res.data.cooldown : 60);
 		} else if (res.unauthorized) {
-			uni.reLaunch({ url: "/pages/login/login" });
+			// api.js 已统一提示「登录已过期」并跳转登录页
 		} else {
 			uni.showToast({ title: res.error || "发送失败", icon: "none" });
 			if (res.status === 429 && res.data && res.data.retryAfter) {
@@ -264,7 +264,7 @@
 			emailForm.value = { password: "", email: "", code: "" };
 			uni.showToast({ title: "邮箱已换绑", icon: "success" });
 		} else if (res.unauthorized) {
-			uni.reLaunch({ url: "/pages/login/login" });
+			// api.js 已统一提示「登录已过期」并跳转登录页
 		} else {
 			uni.showToast({ title: res.error || "换绑失败", icon: "none" });
 		}

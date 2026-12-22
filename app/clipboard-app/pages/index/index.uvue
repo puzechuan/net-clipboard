@@ -91,7 +91,7 @@
 				latest.value = res.data.item;
 			}
 		} else if (res.unauthorized) {
-			goLogin();
+			// api.js 已统一提示「登录已过期」并跳转登录页
 		}
 	}
 
@@ -117,7 +117,7 @@
 			showSyncHint("同步成功");
 			await loadLatest();
 		} else if (res.unauthorized) {
-			goLogin();
+			// api.js 已统一提示「登录已过期」并跳转登录页
 		} else {
 			const message = res.error || "同步失败";
 			uni.showToast({ title: message, icon: "none", duration: 2500 });

@@ -64,7 +64,7 @@
 			page.value = p;
 			total.value = res.data.total;
 		} else if (res.unauthorized) {
-			goLogin();
+			// api.js 已统一提示「登录已过期」并跳转登录页
 		} else {
 			uni.showToast({ title: res.error || "加载失败", icon: "none" });
 		}
@@ -97,14 +97,17 @@
 				if (!r.confirm) return;
 				const res = await deleteSession(s.id);
 				if (res.ok) {
-					if (res.data && res.data.current) {
-						goLogin();
-						return;
-					}
+				if (res.data && res.data.current) {
+					uni.showToast({ title: "本设备已被移除，请重新登录", icon: "none", duration: 2000 });
+					setTimeout(() => {
+						uni.reLaunch({ url: "/pages/login/login" });
+					}, 1800);
+					return;
+				}
 					uni.showToast({ title: "已移除", icon: "success" });
 					load(true);
 				} else if (res.unauthorized) {
-					goLogin();
+					// api.js 已统一提示「登录已过期」并跳转登录页
 				} else {
 					uni.showToast({ title: res.error || "移除失败", icon: "none" });
 				}
@@ -123,7 +126,7 @@
 					uni.showToast({ title: "已移除 " + (res.data ? res.data.deleted : 0) + " 台设备", icon: "success" });
 					load(true);
 				} else if (res.unauthorized) {
-					goLogin();
+					// api.js 已统一提示「登录已过期」并跳转登录页
 				} else {
 					uni.showToast({ title: res.error || "移除失败", icon: "none" });
 				}

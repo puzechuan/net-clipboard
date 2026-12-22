@@ -1,5 +1,18 @@
 <template>
 	<view class="page">
+		<view v-if="loggedIn" class="device-filter">
+			<view class="filter-row" @click="toggleDropdown">
+				<text class="filter-label">{{ deviceOptions[deviceIndex] || "全部设备" }}</text>
+				<text class="filter-arrow">{{ dropdownOpen ? "▴" : "▾" }}</text>
+			</view>
+			<scroll-view v-if="dropdownOpen" direction="vertical" class="filter-options" :style="{ height: optionsHeight + 'px' }">
+				<view v-for="(opt, idx) in deviceOptions" :key="opt"
+				 :class="idx === deviceIndex ? 'filter-option-on' : 'filter-option'" @click="selectDevice(idx)">
+					<text :class="idx === deviceIndex ? 'filter-option-text-on' : 'filter-option-text'">{{ opt }}</text>
+				</view>
+			</scroll-view>
+		</view>
+
 		<scroll-view class="list-scroll" direction="vertical"
 		 :refresher-enabled="true" :refresher-triggered="refreshing" refresher-default-style="black"
 		 @refresherrefresh="onRefresh">
@@ -39,6 +52,7 @@
 <script setup>
 	import {
 		isLoggedIn,
+		getDevices,
 		getHistory,
 		deleteItem,
 		clearAll,
@@ -50,6 +64,37 @@
 	const hasMore = ref(false);
 	const loading = ref(false);
 	const refreshing = ref(false);
+	const devices = ref([]);
+	const deviceIndex = ref(0);
+	const dropdownOpen = ref(false);
+
+	const deviceOptions = computed(() => ["全部设备"].concat(devices.value.map((d) => d.device)));
+	// 选项最多露出 6 行，更多内部滚动
+	const optionsHeight = computed(() => Math.min(deviceOptions.value.length, 6) * 44);
+	const selectedDevice = computed(() => (deviceIndex.value > 0 ? deviceOptions.value[deviceIndex.value] || "" : ""));
+
+	function toggleDropdown() {
+		dropdownOpen.value = !dropdownOpen.value;
+	}
+
+	function selectDevice(idx) {
+		dropdownOpen.value = false;
+		if (idx === deviceIndex.value) return;
+		deviceIndex.value = idx;
+		load(true);
+	}
+
+	async function loadDevices() {
+		const prev = selectedDevice.value;
+		const res = await getDevices();
+		if (res.ok && res.data) {
+			devices.value = res.data.devices || [];
+			if (prev) {
+				const idx = devices.value.findIndex((d) => d.device === prev);
+				deviceIndex.value = idx >= 0 ? idx + 1 : 0;
+			}
+		}
+	}
 
 	function goLogin() {
 		uni.reLaunch({ url: "/pages/login/login" });
@@ -68,14 +113,14 @@
 		loading.value = true;
 		const lastItem = items.value.length > 0 ? items.value[items.value.length - 1] : null;
 		const before = reset || !lastItem ? undefined : lastItem.id;
-		const res = await getHistory(20, before);
+		const res = await getHistory(20, before, selectedDevice.value);
 		loading.value = false;
 		if (res.ok && res.data) {
 			items.value = reset ? res.data.items : items.value.concat(res.data.items);
 			hasMore.value = res.data.hasMore;
 			if (manual) uni.showToast({ title: "已刷新", icon: "success", duration: 1500 });
 		} else if (res.unauthorized) {
-			goLogin();
+			// api.js 已统一提示「登录已过期」并跳转登录页
 		} else {
 			uni.showToast({ title: res.error || "加载失败", icon: "none" });
 		}
@@ -113,25 +158,28 @@
 			items.value = next;
 			uni.showToast({ title: "已删除", icon: "success" });
 		} else if (res.unauthorized) {
-			goLogin();
+			// api.js 已统一提示「登录已过期」并跳转登录页
 		} else {
 			uni.showToast({ title: res.error || "删除失败", icon: "none" });
 		}
 	}
 
 	function clearAllItems() {
+		const device = selectedDevice.value;
 		uni.showModal({
 			title: "确认清空",
-			content: "确定清空所有历史记录吗？此操作不可撤销。",
+			content: device
+				? "确定清空设备「" + device + "」的全部剪贴板记录吗？此操作不可撤销。"
+				: "确定清空所有历史记录吗？此操作不可撤销。",
 			success: async (r) => {
 				if (!r.confirm) return;
-				const res = await clearAll();
+				const res = await clearAll(device);
 				if (res.ok) {
 					items.value = [];
 					hasMore.value = false;
 					uni.showToast({ title: "已清空", icon: "success" });
 				} else if (res.unauthorized) {
-					goLogin();
+					// api.js 已统一提示「登录已过期」并跳转登录页
 				} else {
 					uni.showToast({ title: res.error || "清空失败", icon: "none" });
 				}
@@ -145,6 +193,7 @@
 			goLogin();
 			return;
 		}
+		loadDevices();
 		load(true);
 	});
 </script>
@@ -155,6 +204,57 @@
 		box-sizing: border-box;
 		padding: 14px;
 		flex-direction: column;
+	}
+	.device-filter {
+		flex-shrink: 0;
+		margin-bottom: 10px;
+	}
+	.filter-row {
+		background-color: #ffffff;
+		border: 1px solid #e3e3e3;
+		border-radius: 12px;
+		padding: 10px 14px;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+	}
+	.filter-label {
+		font-size: 13px;
+		font-weight: 600;
+		color: #0b0b0b;
+	}
+	.filter-arrow {
+		font-size: 12px;
+		color: #757575;
+		margin-left: 8px;
+	}
+	.filter-options {
+		width: 100%;
+		margin-top: 6px;
+		background-color: #ffffff;
+		border: 1px solid #e3e3e3;
+		border-radius: 12px;
+	}
+	.filter-option {
+		height: 44px;
+		padding: 0 14px;
+		flex-direction: row;
+		align-items: center;
+	}
+	.filter-option-on {
+		height: 44px;
+		padding: 0 14px;
+		flex-direction: row;
+		align-items: center;
+		background-color: #111111;
+	}
+	.filter-option-text {
+		font-size: 13px;
+		color: #0b0b0b;
+	}
+	.filter-option-text-on {
+		font-size: 13px;
+		color: #ffffff;
 	}
 	.list-scroll {
 		flex: 1;

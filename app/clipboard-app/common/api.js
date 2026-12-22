@@ -73,6 +73,18 @@ function parseBody(data) {
 	}
 }
 
+// 会话被其他端移除或过期：统一提示并跳回登录页（防重复触发）
+let sessionExpiredHandled = false;
+function notifySessionExpired() {
+	if (sessionExpiredHandled) return;
+	sessionExpiredHandled = true;
+	uni.showToast({ title: "登录已过期，请重新登录", icon: "none", duration: 2000 });
+	setTimeout(() => {
+		sessionExpiredHandled = false;
+		uni.reLaunch({ url: "/pages/login/login" });
+	}, 1800);
+}
+
 function request(path, options) {
 	const opts = options || {};
 	return new Promise((resolve) => {
@@ -103,7 +115,11 @@ function request(path, options) {
 					? body.error
 					: "请求失败 (" + res.statusCode + ")";
 				const unauthorized = res.statusCode === 401;
-				if (unauthorized && settings.token) clearSession();
+				if (unauthorized && settings.token) {
+					clearSession();
+					// 主动退出登录不提示过期；其余 401 视为会话被移除/过期
+					if (path !== "/api/logout") notifySessionExpired();
+				}
 				resolve({ ok: false, error: message, status: res.statusCode, unauthorized: unauthorized, data: body });
 			},
 			fail: (err) => {
@@ -266,18 +282,26 @@ export function getLatest(after) {
 	return request("/api/clipboard" + query);
 }
 
-export function getHistory(limit, before) {
+export function getHistory(limit, before, device) {
 	const size = limit || 20;
-	const query = "?limit=" + size + (before ? "&before=" + before : "");
+	let query = "?limit=" + size + (before ? "&before=" + before : "");
+	if (device) query += "&device=" + encodeURIComponent(device);
 	return request("/api/clipboard/history" + query);
+}
+
+// 当前账号的已登录设备（按设备名聚合，current 标记当前设备）
+export function getDevices() {
+	return request("/api/clipboard/devices");
 }
 
 export function deleteItem(id) {
 	return request("/api/clipboard?id=" + id, { method: "DELETE" });
 }
 
-export function clearAll() {
-	return request("/api/clipboard", { method: "DELETE" });
+// 传 device 时只清空该设备的记录；不传则清空当前账号全部记录
+export function clearAll(device) {
+	const query = device ? "?device=" + encodeURIComponent(device) : "";
+	return request("/api/clipboard" + query, { method: "DELETE" });
 }
 
 export function readLocalClipboard() {

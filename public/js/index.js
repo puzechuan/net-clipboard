@@ -2,7 +2,7 @@ import { getMe } from "../api/user-api.js";
 import { getConfig } from "../api/config-api.js";
 import { getDevices, getHistory, pushClipboard, deleteClip, clearClips } from "../api/clipboard-api.js";
 import { mountUserMenu } from "./user-menu.js";
-import { escapeHtml, toast } from "./auth-common.js";
+import { escapeHtml, toast, expireSession } from "./auth-common.js";
 
 const $ = (selector) => document.querySelector(selector);
 const REFRESH_MS = 5000;
@@ -23,17 +23,9 @@ const state = {
 	syncing: false, // 读取剪贴板 / 粘贴同步进行中，防止重复推送
 };
 
-function loginUrl() {
-	return `/login?next=${encodeURIComponent(location.pathname)}`;
-}
-
-function goLogin() {
-	location.replace(loginUrl());
-}
-
 function handleAuthError(error) {
 	if (error && error.status === 401) {
-		goLogin();
+		expireSession();
 		return true;
 	}
 	return false;
@@ -577,7 +569,7 @@ async function boot() {
 			redirect: "/login",
 		});
 	} catch (error) {
-		if (error.status === 401) return goLogin();
+		if (error.status === 401) return expireSession();
 		toast(error.message || "加载失败", "error");
 		return;
 	}

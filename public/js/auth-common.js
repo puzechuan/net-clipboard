@@ -12,6 +12,17 @@ export function toast(message, type = "info") {
 	toastTimer = setTimeout(() => el.classList.add("hidden"), 3000);
 }
 
+// 会话被其他端移除或过期：统一提示后跳回登录页（防重复触发）
+let sessionExpiring = false;
+export function expireSession() {
+	if (sessionExpiring) return;
+	sessionExpiring = true;
+	toast("登录已过期，请重新登录", "error");
+	setTimeout(() => {
+		location.replace(`/login?next=${encodeURIComponent(location.pathname)}`);
+	}, 1600);
+}
+
 // 只接受站内相对路径，避免登录后被带到外部地址
 export function nextTarget() {
 	const raw = new URLSearchParams(location.search).get("next");

@@ -9,7 +9,7 @@ import {
 	getConsoleSettings,
 	updateConsoleSettings,
 } from "../api/console-api.js";
-import { escapeHtml, toast } from "./auth-common.js";
+import { escapeHtml, toast, expireSession } from "./auth-common.js";
 import { mountUserMenu } from "./user-menu.js";
 
 const $ = (selector) => document.querySelector(selector);
@@ -35,7 +35,7 @@ function goLogin() {
 
 function handleAuthError(error) {
 	if (error && error.status === 401) {
-		goLogin();
+		expireSession();
 		return true;
 	}
 	return false;
@@ -370,7 +370,7 @@ async function boot() {
 			redirect: "/login",
 		});
 	} catch (error) {
-		if (error.status === 401) return goLogin();
+		if (error.status === 401) return expireSession();
 		toast(error.message || "加载失败", "error");
 		return;
 	}
