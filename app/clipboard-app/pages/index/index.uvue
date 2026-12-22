@@ -32,7 +32,7 @@
 				<button class="btn primary block" :disabled="sending || !localContent" @click="sync">
 					<text class="btn-text primary-text">{{ sending ? "同步中…" : "读取并推送" }}</text>
 				</button>
-				<text class="hint">推送后，网页端会自动显示内容</text>
+				<text class="hint">{{ syncHint || "推送后，网页端会自动显示内容" }}</text>
 			</view>
 		</view>
 
@@ -71,6 +71,16 @@
 	const localContent = ref("");
 	const latest = ref(null);
 	const sending = ref(false);
+	const syncHint = ref("");
+	let syncHintTimer = null;
+
+	function showSyncHint(message) {
+		syncHint.value = message;
+		if (syncHintTimer) clearTimeout(syncHintTimer);
+		syncHintTimer = setTimeout(() => {
+			syncHint.value = "";
+		}, 3000);
+	}
 
 	function goLogin() {
 		uni.reLaunch({ url: "/pages/login/login" });
@@ -119,13 +129,15 @@
 		const res = await pushClipboard(localContent.value, "text/plain", clientId);
 		sending.value = false;
 		if (res.ok) {
-			const duplicate = res.data && res.data.duplicate;
-			uni.showToast({ title: duplicate ? "内容未变化" : "同步成功", icon: "success" });
+			uni.showToast({ title: "同步成功", icon: "success", duration: 2500 });
+			showSyncHint("同步成功");
 			await loadLatest();
 		} else if (res.unauthorized) {
 			goLogin();
 		} else {
-			uni.showToast({ title: res.error || "同步失败", icon: "none" });
+			const message = res.error || "同步失败";
+			uni.showToast({ title: message, icon: "none", duration: 2500 });
+			showSyncHint(message);
 		}
 	}
 
