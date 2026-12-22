@@ -36,13 +36,8 @@
 			</view>
 		</view>
 
-		<button v-if="loggedIn" class="btn block" @click="doLogout"><text class="btn-text">退出登录</text></button>
+		<view v-if="loggedIn" class="logout-btn" @click="doLogout"><text class="logout-btn-text">退出登录</text></view>
 		<button v-else class="btn primary block" @click="goLogin"><text class="btn-text primary-text">去登录</text></button>
-
-		<view class="card about">
-			<text class="label">说明</text>
-			<text class="hint">登录状态与设备名称仅保存在本机。设备管理可查看并移除当前账号的已登录设备；退出登录会清除本机登录状态，再次同步需要重新登录。</text>
-		</view>
 	</view>
 </template>
 
@@ -248,7 +243,19 @@
 	.btn.block {
 		width: 100%;
 	}
-	.about .label {
-		margin-bottom: 4px;
+	.logout-btn {
+		background-color: #dd3333;
+		border-radius: 12px;
+		height: 42px;
+		margin-bottom: 14px;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+	}
+	.logout-btn-text {
+		color: #ffffff;
+		font-size: 14px;
+		font-weight: 600;
+		text-align: center;
 	}
 </style>
