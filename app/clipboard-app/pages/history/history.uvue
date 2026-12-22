@@ -1,12 +1,5 @@
 <template>
 	<view class="page">
-		<view class="icon-bar">
-			<view class="server-status" :class="serverOnline ? 'online' : 'offline'" @click="goServer">
-				<image class="server-icon" src="/static/server-settings.png" mode="aspectFit"></image>
-				<view class="server-dot"></view>
-			</view>
-		</view>
-
 		<view v-if="!loggedIn" class="empty">
 			<text>请先登录账号</text>
 			<button class="btn primary" @click="goLogin"><text class="btn-text primary-text">去登录</text></button>
@@ -42,7 +35,6 @@
 <script setup>
 	import {
 		isLoggedIn,
-		probeServer,
 		getHistory,
 		deleteItem,
 		clearAll,
@@ -53,19 +45,9 @@
 	const items = ref([]);
 	const hasMore = ref(false);
 	const loading = ref(false);
-	const serverOnline = ref(false);
-
-	async function refreshServerStatus() {
-		const res = await probeServer();
-		serverOnline.value = res.ok;
-	}
 
 	function goLogin() {
 		uni.reLaunch({ url: "/pages/login/login" });
-	}
-
-	function goServer() {
-		uni.navigateTo({ url: "/pages/server/server" });
 	}
 
 	function timeAgo(iso) {
@@ -132,7 +114,6 @@
 	}
 
 	onShow(() => {
-		refreshServerStatus();
 		loggedIn.value = isLoggedIn();
 		if (!loggedIn.value) {
 			goLogin();
@@ -145,38 +126,6 @@
 <style>
 	.page {
 		padding: 14px;
-	}
-	.icon-bar {
-		flex-direction: row;
-		justify-content: flex-end;
-		margin-bottom: 10px;
-	}
-	.server-status {
-		height: 34px;
-		padding: 0 11px;
-		border-radius: 17px;
-		border: 1px solid #111111;
-		background-color: #111111;
-		flex-direction: row;
-		align-items: center;
-		justify-content: center;
-	}
-	.server-icon {
-		width: 17px;
-		height: 17px;
-	}
-	.server-dot {
-		width: 8px;
-		height: 8px;
-		border-radius: 4px;
-		background-color: #d33;
-		margin-left: 6px;
-	}
-	.server-status.online .server-dot {
-		background-color: #16a34a;
-	}
-	.server-status.offline .server-dot {
-		background-color: #d33;
 	}
 	.toolbar {
 		flex-direction: row;
