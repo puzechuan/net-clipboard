@@ -41,8 +41,15 @@
 		{
 			"binding": "DB",
 			"database_name": "net-clipboard-db",
-			"database_id": "7c7f71d0-588f-4dbc-801e-0fca4e68d175",
+			"database_id": "d1c820ea-2e63-4d2d-b577-a8282107650c",
 			"migrations_dir": "migrations"
+		}
+	],
+	// 线上自定义域名：clipboard.zetai.site（zone: zetai.site）
+	"routes": [
+		{
+			"pattern": "clipboard.zetai.site",
+			"custom_domain": true
 		}
 	],
 	"observability": {
