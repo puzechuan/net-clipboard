@@ -14,6 +14,17 @@
 		// The path to the directory containing the `index.html` file to be served at `/`
 		"directory": "./public"
 	},
+	// D1 stores clipboard entries. Local dev/test use an auto-created local database.
+	// Before deploying: run `npx wrangler d1 create net-clipboard` and replace the
+	// placeholder database_id below with the real UUID printed by that command.
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "net-clipboard",
+			"database_id": "00000000-0000-0000-0000-000000000000",
+			"migrations_dir": "migrations"
+		}
+	],
 	"observability": {
 		"enabled": true
 	},
