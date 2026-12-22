@@ -76,6 +76,13 @@
 .pill-btn:hover:not(:disabled) { background: var(--accent-hover); transform: translateY(-1px); }
 .pill-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .pill-btn svg { display: block; }
+/* 次级胶囊按钮：白底描边（读取剪贴板） */
+.pill-btn.ghost {
+	background: var(--surface);
+	color: var(--text);
+	border: 1px solid var(--border);
+}
+.pill-btn.ghost:hover:not(:disabled) { background: var(--surface-soft); }
 
 /* 左栏设备列表：选中黑底白字 */
 .device-list {

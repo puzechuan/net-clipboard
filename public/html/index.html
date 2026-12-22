@@ -48,7 +48,7 @@
 				<div class="device-list" id="deviceList"></div>
 
 				<div class="side-foot">
-					<span class="side-hint">点击设备查看对应的剪贴板记录</span>
+					<span class="side-hint">点击设备查看记录 · 按 Ctrl+V 粘贴即同步</span>
 				</div>
 			</aside>
 
@@ -60,6 +60,13 @@
 						<p class="hist-sub" id="histMeta"></p>
 					</div>
 					<div class="hist-head-actions">
+						<button id="readClipBtn" type="button" class="pill-btn ghost" data-action="read-clipboard" title="读取本机剪贴板并同步（也可按 Ctrl+V 粘贴）">
+							<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+								<rect x="8" y="2" width="8" height="4" rx="1" />
+								<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+							</svg>
+							读取剪贴板
+						</button>
 						<button id="newBtn" type="button" class="pill-btn" data-action="new">
 							<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" focusable="false">
 								<path d="M12 5v14M5 12h14" />

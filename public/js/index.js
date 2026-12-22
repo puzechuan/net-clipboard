@@ -20,6 +20,7 @@ const state = {
 	requestId: 0,
 	maxContentLength: 100000,
 	mode: "view", // view | compose
+	syncing: false, // 读取剪贴板 / 粘贴同步进行中，防止重复推送
 };
 
 function loginUrl() {
@@ -374,6 +375,24 @@ function exitCompose() {
 	renderHistory();
 }
 
+// 推送本机内容（新建保存 / 读取剪贴板 / Ctrl+V 粘贴共用）：
+// 推送后刷新设备列表并切到网页端设备，立即看到新记录
+async function pushLocalContent(content) {
+	const device = currentDeviceName();
+	const result = await pushClipboard({ content, source: "web", device });
+	await fetchDevices();
+	if (state.devices.some((d) => d.device === device) && device !== state.selectedDevice) {
+		state.selectedDevice = device;
+		state.requestId += 1;
+		state.items = [];
+		state.hasMore = false;
+		rememberDevice(device);
+	}
+	await refreshHistory({ quiet: true });
+	renderDevices();
+	return result;
+}
+
 async function saveCompose() {
 	const input = $("#composeInput");
 	const content = input.value;
@@ -388,25 +407,50 @@ async function saveCompose() {
 	const saveBtn = $("#saveBtn");
 	saveBtn.disabled = true;
 	try {
-		const device = currentDeviceName();
-		const result = await pushClipboard({ content, source: "web", device });
+		const result = await pushLocalContent(content);
 		state.mode = "view";
-		// 新记录归属网页端设备：切换过去以便立即看到
-		if (state.devices.some((d) => d.device === device) && device !== state.selectedDevice) {
-			state.selectedDevice = device;
-			state.requestId += 1;
-			state.items = [];
-			state.hasMore = false;
-			rememberDevice(device);
-		}
-		await refreshHistory({ quiet: true });
-		renderDevices();
+		renderHistory();
 		toast(result.duplicate ? "内容已存在，已为你定位" : "已保存并同步", "success");
 	} catch (error) {
 		if (handleAuthError(error)) return;
 		toast(error.message || "保存失败", "error");
 	} finally {
 		saveBtn.disabled = false;
+	}
+}
+
+// 按钮读取本机剪贴板：需要 HTTPS + 用户手势 + 浏览器授权
+async function readLocalClipboard() {
+	if (state.syncing) return;
+	if (!window.isSecureContext || !navigator.clipboard || typeof navigator.clipboard.readText !== "function") {
+		toast("当前环境不支持读取剪贴板，请直接按 Ctrl+V 粘贴", "error");
+		return;
+	}
+	const btn = $("#readClipBtn");
+	btn.disabled = true;
+	state.syncing = true;
+	try {
+		const text = await navigator.clipboard.readText();
+		if (!text || !text.trim()) {
+			toast("剪贴板为空", "error");
+			return;
+		}
+		if (text.length > state.maxContentLength) {
+			toast(`内容超过上限 ${state.maxContentLength.toLocaleString()} 字符`, "error");
+			return;
+		}
+		const result = await pushLocalContent(text);
+		toast(result.duplicate ? "内容已存在，已为你定位" : "已读取剪贴板并同步", "success");
+	} catch (error) {
+		if (handleAuthError(error)) return;
+		if (error && (error.name === "NotAllowedError" || error.name === "SecurityError")) {
+			toast("浏览器拒绝了读取，请允许剪贴板权限，或按 Ctrl+V 粘贴", "error");
+		} else {
+			toast(error.message || "读取剪贴板失败", "error");
+		}
+	} finally {
+		state.syncing = false;
+		btn.disabled = false;
 	}
 }
 
@@ -433,6 +477,8 @@ document.addEventListener("click", (event) => {
 	const action = button.dataset.action;
 	if (action === "refresh") {
 		reloadAll();
+	} else if (action === "read-clipboard") {
+		readLocalClipboard();
 	} else if (action === "new") {
 		enterCompose();
 	} else if (action === "clear") {
@@ -464,6 +510,33 @@ document.addEventListener("input", (event) => {
 	if (event.target && event.target.id === "composeInput" && state.mode === "compose") {
 		$("#countPill").textContent = charLabel(event.target.value);
 	}
+});
+
+// Ctrl+V 粘贴捕获：视图态下把粘贴内容直接同步上云；
+// 输入框 / 编辑态内的粘贴走原生行为，不拦截
+document.addEventListener("paste", (event) => {
+	if (state.mode !== "view" || state.syncing) return;
+	const target = event.target;
+	if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+	const text = event.clipboardData ? event.clipboardData.getData("text/plain") : "";
+	if (!text || !text.trim()) return;
+	event.preventDefault();
+	if (text.length > state.maxContentLength) {
+		toast(`内容超过上限 ${state.maxContentLength.toLocaleString()} 字符`, "error");
+		return;
+	}
+	state.syncing = true;
+	pushLocalContent(text)
+		.then((result) => {
+			toast(result.duplicate ? "内容已存在，已为你定位" : "已粘贴并同步", "success");
+		})
+		.catch((error) => {
+			if (handleAuthError(error)) return;
+			toast(error.message || "同步失败", "error");
+		})
+		.finally(() => {
+			state.syncing = false;
+		});
 });
 
 async function boot() {
