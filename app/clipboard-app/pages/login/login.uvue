@@ -160,8 +160,8 @@
 		height: 34px;
 		padding: 0 11px;
 		border-radius: 17px;
-		border: 1px solid #e3e3e3;
-		background-color: #ffffff;
+		border: 1px solid #111111;
+		background-color: #111111;
 		flex-direction: row;
 		align-items: center;
 		justify-content: center;
