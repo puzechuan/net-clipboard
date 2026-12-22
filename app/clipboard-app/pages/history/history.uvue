@@ -7,8 +7,12 @@
 
 		<view v-else>
 			<view class="toolbar">
-				<button class="btn" @click="load(true)"><text class="btn-text">刷新</text></button>
-				<button class="btn" @click="clearAllItems"><text class="btn-text">清空</text></button>
+				<button class="btn icon-btn" @click="load(true)">
+					<image class="toolbar-icon" src="/static/icons/refresh.png" mode="aspectFit"></image>
+				</button>
+				<button class="btn icon-btn" @click="clearAllItems">
+					<image class="toolbar-icon" src="/static/icons/trash.png" mode="aspectFit"></image>
+				</button>
 			</view>
 
 			<view v-if="items.length === 0 && !loading" class="empty"><text>暂无历史记录</text></view>
@@ -129,10 +133,21 @@
 	}
 	.toolbar {
 		flex-direction: row;
+		justify-content: flex-end;
 		margin-bottom: 10px;
 	}
 	.toolbar .btn {
-		flex: 1;
+		flex: none;
+		width: 42px;
+		height: 36px;
+		padding: 0;
+		margin-left: 8px;
+		align-items: center;
+		justify-content: center;
+	}
+	.toolbar-icon {
+		width: 18px;
+		height: 18px;
 	}
 	.card {
 		background-color: #ffffff;
