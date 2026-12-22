@@ -3,7 +3,7 @@
 		{
 			"path": "pages/index/index",
 			"style": {
-				"navigationBarTitleText": "剪贴板同步"
+				"navigationBarTitleText": "ZETAI剪切板"
 			}
 		},
 		{
@@ -77,7 +77,7 @@
 	],
 	"globalStyle": {
 		"navigationBarTextStyle": "black",
-		"navigationBarTitleText": "剪贴板同步",
+		"navigationBarTitleText": "ZETAI剪切板",
 		"navigationBarBackgroundColor": "#ffffff",
 		"backgroundColor": "#f6f6f6"
 	},

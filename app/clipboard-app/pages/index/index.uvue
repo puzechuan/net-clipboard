@@ -1,11 +1,5 @@
 <template>
 	<view class="page">
-		<view class="top-row">
-			<view class="intro">
-				<text class="page-title">剪贴板</text>
-			</view>
-		</view>
-
 		<view class="card">
 			<view class="card-title">
 				<text class="title">同步剪贴板</text>
@@ -149,20 +143,6 @@
 <style>
 	.page {
 		padding: 14px;
-	}
-	.top-row {
-		flex-direction: row;
-		justify-content: space-between;
-		align-items: center;
-		margin-bottom: 14px;
-	}
-	.intro {
-		flex: 1;
-	}
-	.page-title {
-		font-size: 24px;
-		font-weight: 600;
-		letter-spacing: -0.02em;
 	}
 	.card {
 		background-color: #ffffff;

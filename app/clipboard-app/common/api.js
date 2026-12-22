@@ -1,4 +1,4 @@
-// 手机端 API 封装：用户登录 + 剪贴板同步（uni-app x 蒸汽模式，使用 JS）
+// 手机端 API 封装：用户登录 + 剪贴板数据同步（uni-app x 蒸汽模式，使用 JS）
 // 登录后后端返回会话 token，本机保存后通过 Authorization: Bearer 发送。
 // 所有请求带 X-Client: app，后端据此在登录响应里返回 token（网页端只走 Cookie）。
 

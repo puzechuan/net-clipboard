@@ -14,7 +14,7 @@ const PURPOSE_META = {
 	register: {
 		subject: "注册验证码",
 		intro: "请在注册页面输入下面的验证码完成注册",
-		footer: "如果你没有注册过剪贴板同步，请忽略这封邮件。",
+		footer: "如果你没有注册过ZETAI剪切板，请忽略这封邮件。",
 	},
 	reset: {
 		subject: "找回密码验证码",
@@ -122,7 +122,7 @@ export async function requestEmailCode(env, email, purpose) {
 		const ttlMinutes = Math.round(ttl / 60);
 		await sendMail(env, {
 			to: email,
-			subject: `【剪贴板同步】${meta.subject} ${code}`,
+			subject: `【ZETAI剪切板】${meta.subject} ${code}`,
 			html: verificationEmailHtml({
 				code,
 				ttlMinutes,

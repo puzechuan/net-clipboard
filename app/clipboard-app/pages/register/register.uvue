@@ -6,7 +6,7 @@
 					<text class="brand-mark-text">C</text>
 				</view>
 				<view class="brand-text">
-					<text class="brand-title">剪贴板同步</text>
+					<text class="brand-title">ZETAI剪切板</text>
 				</view>
 			</view>
 			<view class="server-status" :class="serverOnline ? 'online' : 'offline'" @click="goServer">
