@@ -34,10 +34,10 @@
         "distribute" : {
             "icons" : {
                 "android" : {
-                    "hdpi" : "",
-                    "xhdpi" : "",
-                    "xxhdpi" : "",
-                    "xxxhdpi" : ""
+                    "hdpi" : "static/appicon/72x72.png",
+                    "xhdpi" : "static/appicon/96x96.png",
+                    "xxhdpi" : "static/appicon/144x144.png",
+                    "xxxhdpi" : "static/appicon/192x192.png"
                 }
             }
         }
@@ -46,10 +46,10 @@
         "distribute" : {
             "modules" : {},
             "icons" : {
-                "hdpi" : "",
-                "xhdpi" : "",
-                "xxhdpi" : "",
-                "xxxhdpi" : ""
+                "hdpi" : "static/appicon/72x72.png",
+                "xhdpi" : "static/appicon/96x96.png",
+                "xxhdpi" : "static/appicon/144x144.png",
+                "xxxhdpi" : "static/appicon/192x192.png"
             },
             "splashScreens" : {
                 "default" : {}
