@@ -693,6 +693,8 @@ describe("控制台", () => {
 		const page1 = await page1Res.json();
 		expect(page1).toMatchObject({ total: 2, page: 1, page_size: 1, total_pages: 2 });
 		expect(page1.sessions.length).toBe(1);
+		// 当前设备置顶：即使分页大小为 1，第一条也必须是当前会话
+		expect(page1.sessions[0].current).toBe(true);
 
 		const page2 = await (
 			await SELF.fetch("http://example.com/api/console/sessions?page=2&page_size=1", {

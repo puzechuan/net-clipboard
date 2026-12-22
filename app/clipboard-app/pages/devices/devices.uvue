@@ -56,6 +56,14 @@
 		return (d.getMonth() + 1) + "-" + pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
 	}
 
+	// 当前设备置顶，其余按最近登录时间倒序（兼容尚未更新的线上后端）
+	function sortSessions(list) {
+		return list.slice().sort((a, b) => {
+			if (!!a.current !== !!b.current) return a.current ? -1 : 1;
+			return Number(b.created_at) - Number(a.created_at);
+		});
+	}
+
 	async function load(reset) {
 		if (loading.value) return;
 		loading.value = true;
@@ -63,7 +71,8 @@
 		const res = await getSessions(p, 50);
 		loading.value = false;
 		if (res.ok && res.data) {
-			items.value = reset ? res.data.sessions : items.value.concat(res.data.sessions);
+			const merged = reset ? res.data.sessions : items.value.concat(res.data.sessions);
+			items.value = sortSessions(merged);
 			page.value = p;
 			total.value = res.data.total;
 		} else if (res.unauthorized) {

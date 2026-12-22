@@ -75,10 +75,10 @@ export function registerConsoleService(api) {
 			        s.created_at, s.expires_at
 			 FROM sessions s JOIN users u ON u.id = s.user_id
 			 ${where}
-			 ORDER BY s.created_at DESC, s.token_hash ASC
+			 ORDER BY (substr(s.token_hash, 1, ${SESSION_ID_LENGTH}) = ?) DESC, s.created_at DESC, s.token_hash ASC
 			 LIMIT ? OFFSET ?`,
 		)
-			.bind(...scopeParams, paging.pageSize, paging.offset)
+			.bind(...scopeParams, currentId, paging.pageSize, paging.offset)
 			.all();
 
 		const sessions = (results || []).map((row) => ({
