@@ -738,6 +738,29 @@ describe("剪贴板接口", () => {
 		).json();
 		expect(laptopHistory.items.map((i) => i.content)).toEqual(["from laptop"]);
 
+		// 全局关键词搜索：跨设备匹配内容或设备名，通配符按字面量处理
+		const searchContent = await (
+			await SELF.fetch("http://example.com/api/clipboard/history?q=from", { headers: { cookie } })
+		).json();
+		expect(searchContent.items.map((i) => i.content).sort()).toEqual(["from laptop", "from pixel"]);
+		const searchDevice = await (
+			await SELF.fetch(`http://example.com/api/clipboard/history?q=${encodeURIComponent("Pixel")}`, {
+				headers: { cookie },
+			})
+		).json();
+		expect(searchDevice.items.map((i) => i.content)).toEqual(["from pixel"]);
+		const searchWildcard = await (
+			await SELF.fetch(`http://example.com/api/clipboard/history?q=${encodeURIComponent("%")}`, {
+				headers: { cookie },
+			})
+		).json();
+		expect(searchWildcard.items).toEqual([]);
+		const searchTooLong = await SELF.fetch(
+			`http://example.com/api/clipboard/history?q=${"x".repeat(101)}`,
+			{ headers: { cookie } },
+		);
+		expect(searchTooLong.status).toBe(400);
+
 		// 按设备清空不影响其他设备
 		const cleared = await (
 			await SELF.fetch(

@@ -162,11 +162,12 @@ void ApiClient::getLatest(qint64 after, Callback cb) {
 	request(QStringLiteral("GET"), QStringLiteral("/api/clipboard"), query, {}, cb);
 }
 
-void ApiClient::getHistory(int limit, qint64 before, const QString &device, Callback cb) {
+void ApiClient::getHistory(int limit, qint64 before, const QString &device, const QString &q, Callback cb) {
 	QUrlQuery query;
 	query.addQueryItem(QStringLiteral("limit"), QString::number(limit));
 	if (before > 0) query.addQueryItem(QStringLiteral("before"), QString::number(before));
 	if (!device.isEmpty()) query.addQueryItem(QStringLiteral("device"), device);
+	if (!q.isEmpty()) query.addQueryItem(QStringLiteral("q"), q);
 	request(QStringLiteral("GET"), QStringLiteral("/api/clipboard/history"), query, {}, cb);
 }
 

@@ -9,6 +9,7 @@ const IDEMPOTENCY_WINDOW_MS = 5 * 60 * 1000;
 const CONTENT_TYPE_LENGTH = 100;
 const SOURCE_LENGTH = 50;
 const DEVICE_LENGTH = 100;
+const QUERY_LENGTH = 100;
 const CLIENT_ID_LENGTH = 100;
 const SESSION_ID_LENGTH = 16;
 
@@ -80,12 +81,28 @@ async function findByContent(db, userId, content) {
 	return row ?? null;
 }
 
-async function getHistory(db, userId, limit, before, device = null) {
+// 全局关键词搜索：跨设备匹配 content 与 device，字面量中的 %/_ 需转义避免被当作通配符
+function parseQueryKeyword(value) {
+	if (value === undefined || value === null || value === "") return null;
+	if (typeof value !== "string" || value.length > QUERY_LENGTH) return undefined;
+	return value.trim() || null;
+}
+
+function likePattern(value) {
+	return `%${value.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+}
+
+async function getHistory(db, userId, limit, before, device = null, query = null) {
 	const conditions = ["user_id = ?"];
 	const params = [userId];
 	if (device !== null) {
 		conditions.push("device = ?");
 		params.push(device);
+	}
+	if (query !== null) {
+		const pattern = likePattern(query);
+		conditions.push("(content LIKE ? ESCAPE '\\' OR device LIKE ? ESCAPE '\\')");
+		params.push(pattern, pattern);
 	}
 	if (before !== null) {
 		conditions.push("id < ?");
@@ -231,7 +248,8 @@ export function registerClipboardService(api) {
 		return c.json({ item: item ? publicClip(item) : null, unchanged });
 	});
 
-	// 历史记录：?limit=1..100&before=<id>&device=<设备名>
+	// 历史记录：?limit=1..100&before=<id>&device=<设备名>&q=<关键词>
+	// q 为跨设备全局搜索（content / device），与 device 筛选可叠加
 	api.get("/clipboard/history", async (c) => {
 		const rawLimit = c.req.query("limit");
 		const limit = rawLimit === undefined ? DEFAULT_HISTORY_LIMIT : Number(rawLimit);
@@ -242,7 +260,9 @@ export function registerClipboardService(api) {
 		if (before === undefined) return fail(c, 400, "查询参数 before 必须为正整数");
 		const device = parseDeviceQuery(c.req.query("device"));
 		if (device === undefined) return fail(c, 400, `查询参数 device 长度不能超过 ${DEVICE_LENGTH}`);
-		const { items, hasMore } = await getHistory(c.env.DB, c.get("userId"), limit, before, device);
+		const query = parseQueryKeyword(c.req.query("q"));
+		if (query === undefined) return fail(c, 400, `查询参数 q 长度不能超过 ${QUERY_LENGTH}`);
+		const { items, hasMore } = await getHistory(c.env.DB, c.get("userId"), limit, before, device, query);
 		return c.json({ items: items.map(publicClip), hasMore });
 	});
 

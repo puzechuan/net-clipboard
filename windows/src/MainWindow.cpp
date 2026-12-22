@@ -11,7 +11,7 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QCloseEvent>
-#include <QComboBox>
+#include <QDateTime>
 #include <QFile>
 #include <QFileDialog>
 #include <QGuiApplication>
@@ -21,13 +21,20 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QListWidgetItem>
 #include <QMenu>
+#include <QPoint>
 #include <QMessageBox>
 #include <QPlainTextEdit>
+#include <QPointer>
+#include <QSharedPointer>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QSplitter>
+#include <QWeakPointer>
 #include <QStatusBar>
 #include <QSystemTrayIcon>
+#include <QToolButton>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -57,11 +64,9 @@ MainWindow::MainWindow(QWidget *parent)
 		m_statusLabel->setText(text);
 	});
 	connect(m_sync, &ClipboardSync::itemReceived, this, [this](const ClipItem &) {
-		loadHistory(true);
 		loadDevices();
 	});
 	connect(m_sync, &ClipboardSync::itemUploaded, this, [this](const ClipItem &) {
-		loadHistory(true);
 		loadDevices();
 	});
 
@@ -78,26 +83,49 @@ void MainWindow::setupUi() {
 	auto *root = new QVBoxLayout(central);
 
 	auto *bar = new QHBoxLayout();
+	bar->setSpacing(8);
 	m_statusLabel = new QLabel(QStringLiteral("未登录"), central);
-	m_deviceCombo = new QComboBox(central);
-	m_deviceCombo->addItem(QStringLiteral("全部设备"));
-	// 设备名可能较长（如「Windows · 主机名（本机）」），给下拉框足够宽度避免被截断
-	m_deviceCombo->setMinimumWidth(280);
 	m_refreshButton = new QPushButton(QStringLiteral("刷新"), central);
-	m_pushButton = new QPushButton(QStringLiteral("推送当前剪贴板"), central);
-	m_manageDevicesButton = new QPushButton(QStringLiteral("设备管理"), central);
-	m_settingsButton = new QPushButton(QStringLiteral("设置"), central);
-	m_logoutButton = new QPushButton(QStringLiteral("退出登录"), central);
+	m_refreshButton->setToolTip(QStringLiteral("立即同步并刷新列表"));
+	m_pushButton = new QPushButton(QStringLiteral("推送剪贴板"), central);
+	m_pushButton->setToolTip(QStringLiteral("把当前系统剪贴板内容推送到云端"));
+	m_pushButton->setStyleSheet(QStringLiteral(
+		"QPushButton{background:#2f6fed;color:#fff;border:none;border-radius:4px;padding:5px 14px;font-weight:bold;}"
+		"QPushButton:hover{background:#2559c9;}"
+		"QPushButton:pressed{background:#1e47a3;}"));
+	// 次要操作收进「更多」菜单，避免顶部一行过于拥挤
+	m_moreButtonTop = new QToolButton(central);
+	m_moreButtonTop->setText(QStringLiteral("更多 ▾"));
+	m_moreButtonTop->setToolButtonStyle(Qt::ToolButtonTextOnly);
+	m_moreButtonTop->setPopupMode(QToolButton::InstantPopup);
+	auto *moreMenu = new QMenu(m_moreButtonTop);
+	auto *devicesAction = moreMenu->addAction(QStringLiteral("设备管理"));
+	auto *settingsAction = moreMenu->addAction(QStringLiteral("设置"));
+	moreMenu->addSeparator();
+	auto *logoutAction = moreMenu->addAction(QStringLiteral("退出登录"));
+	m_moreButtonTop->setMenu(moreMenu);
 	bar->addWidget(m_statusLabel, 1);
-	bar->addWidget(m_deviceCombo);
 	bar->addWidget(m_refreshButton);
 	bar->addWidget(m_pushButton);
-	bar->addWidget(m_manageDevicesButton);
-	bar->addWidget(m_settingsButton);
-	bar->addWidget(m_logoutButton);
+	bar->addWidget(m_moreButtonTop);
 	root->addLayout(bar);
 
+	// 主体：左栏设备列表 | 中栏历史记录 | 右栏详情，与网页端布局一致
 	auto *splitter = new QSplitter(Qt::Horizontal, central);
+
+	// 左栏：所有设备，第一项为「全部设备」
+	auto *devicePane = new QWidget(splitter);
+	auto *deviceLayout = new QVBoxLayout(devicePane);
+	m_deviceCountLabel = new QLabel(QStringLiteral("共 0 台设备"), devicePane);
+	m_deviceList = new QListWidget(devicePane);
+	m_deviceList->setAlternatingRowColors(true);
+	m_deviceList->setContextMenuPolicy(Qt::CustomContextMenu);
+	m_deviceList->setToolTip(QStringLiteral("点击设备查看记录 · 右键移除设备"));
+	deviceLayout->addWidget(m_deviceCountLabel);
+	deviceLayout->addWidget(m_deviceList, 1);
+	splitter->addWidget(devicePane);
+
+	// 中栏：选中设备的历史记录
 	auto *left = new QWidget(splitter);
 	auto *leftLayout = new QVBoxLayout(left);
 	m_search = new QLineEdit(left);
@@ -114,7 +142,9 @@ void MainWindow::setupUi() {
 	leftButtons->addWidget(m_moreButton);
 	leftButtons->addWidget(m_clearButton);
 	leftLayout->addLayout(leftButtons);
+	splitter->addWidget(left);
 
+	// 右栏：当前选中记录的详情
 	auto *right = new QWidget(splitter);
 	auto *rightLayout = new QVBoxLayout(right);
 	m_meta = new QLabel(QStringLiteral("请选择左侧记录"), right);
@@ -136,29 +166,40 @@ void MainWindow::setupUi() {
 	rightLayout->addWidget(m_meta);
 	rightLayout->addWidget(m_detail, 1);
 	rightLayout->addLayout(rightButtons);
-
-	splitter->addWidget(left);
 	splitter->addWidget(right);
-	splitter->setStretchFactor(0, 3);
-	splitter->setStretchFactor(1, 5);
+
+	splitter->setStretchFactor(0, 2);
+	splitter->setStretchFactor(1, 4);
+	splitter->setStretchFactor(2, 5);
 	root->addWidget(splitter, 1);
 	statusBar()->showMessage(QStringLiteral("就绪"));
 
-	connect(m_deviceCombo, &QComboBox::currentIndexChanged, this,
-			[this](int) { loadHistory(true); });
-	connect(m_deviceCombo, &QComboBox::currentTextChanged, this,
-			[this](const QString &text) { m_deviceCombo->setToolTip(text); });
-	connect(m_search, &QLineEdit::textChanged, this, [this] { refreshList(); });
+	connect(m_deviceList, &QListWidget::currentRowChanged, this, [this](int) {
+		// 搜索为全局模式，切换设备时清空搜索词回到按设备浏览
+		if (m_search && !m_search->text().isEmpty()) {
+			QSignalBlocker blocker(m_search);
+			m_search->clear();
+		}
+		loadHistory(true);
+	});
+	connect(m_deviceList, &QListWidget::customContextMenuRequested, this,
+			&MainWindow::showDeviceMenu);
+	m_searchTimer = new QTimer(this);
+	m_searchTimer->setSingleShot(true);
+	m_searchTimer->setInterval(250);
+	connect(m_searchTimer, &QTimer::timeout, this, [this] { loadHistory(true); });
+	connect(m_search, &QLineEdit::textChanged, this, [this] {
+		m_searchTimer->start();
+	});
 	connect(m_refreshButton, &QPushButton::clicked, this, [this] {
 		m_sync->refreshNow();
-		loadHistory(true);
 		loadDevices();
 	});
 	connect(m_pushButton, &QPushButton::clicked, this,
 			[this] { m_sync->pushText(QGuiApplication::clipboard()->text()); });
-	connect(m_manageDevicesButton, &QPushButton::clicked, this, &MainWindow::openDevices);
-	connect(m_settingsButton, &QPushButton::clicked, this, &MainWindow::openSettings);
-	connect(m_logoutButton, &QPushButton::clicked, this, &MainWindow::doLogout);
+	connect(devicesAction, &QAction::triggered, this, &MainWindow::openDevices);
+	connect(settingsAction, &QAction::triggered, this, &MainWindow::openSettings);
+	connect(logoutAction, &QAction::triggered, this, &MainWindow::doLogout);
 	connect(m_moreButton, &QPushButton::clicked, this, [this] { loadHistory(false); });
 	connect(m_clearButton, &QPushButton::clicked, this, &MainWindow::clearVisible);
 	connect(m_copyButton, &QPushButton::clicked, this, &MainWindow::copySelected);
@@ -259,7 +300,6 @@ void MainWindow::onLoggedIn() {
 							   .arg(settings.username(), settings.server()));
 	setSyncEnabled(true);
 	loadDevices();
-	loadHistory(true);
 }
 
 void MainWindow::onSessionExpired() {
@@ -276,29 +316,138 @@ void MainWindow::onSessionExpired() {
 void MainWindow::loadDevices() {
 	m_api->getDevices([this](const ApiClient::Result &result) {
 		if (!result.ok) return;
-		const QString previous = m_deviceCombo->currentText();
-		const int count = m_deviceCombo->count();
-		for (int i = 1; i < count; ++i) m_deviceCombo->removeItem(1);
+		const QString previous = deviceFilter();
+		m_currentSessionId = result.data.value(QStringLiteral("current_session_id")).toString();
+		QSignalBlocker blocker(m_deviceList);
+		m_deviceList->clear();
+		auto *allItem = new QListWidgetItem(QStringLiteral("全部设备"));
+		allItem->setData(Qt::UserRole, QString());
+		allItem->setToolTip(QStringLiteral("全部设备"));
+		m_deviceList->addItem(allItem);
+
 		const auto devices = result.data.value(QStringLiteral("devices")).toArray();
+		m_deviceCountLabel->setText(QStringLiteral("共 %1 台设备").arg(devices.size()));
+		int selectIndex = 0;
 		for (const auto &value : devices) {
 			const QJsonObject obj = value.toObject();
 			QString name = obj.value(QStringLiteral("device")).toString();
 			if (name.isEmpty()) name = QStringLiteral("未命名设备");
-			if (obj.value(QStringLiteral("current")).toBool()) name += QStringLiteral("（本机）");
-			m_deviceCombo->addItem(name);
+			const bool current = obj.value(QStringLiteral("current")).toBool();
+			const QString client = obj.value(QStringLiteral("client")).toString();
+			const QString clientLabel = client == QStringLiteral("app")
+											? QStringLiteral("手机 App")
+											: client == QStringLiteral("desktop")
+												? QStringLiteral("Windows 桌面端")
+												: QStringLiteral("网页端");
+			QString meta = clientLabel;
+			if (current) meta += QStringLiteral(" · 本机");
+			const QString loginAt = obj.value(QStringLiteral("last_login_at")).toString();
+			if (!loginAt.isEmpty()) {
+				const QDateTime dt = QDateTime::fromString(loginAt, Qt::ISODateWithMs);
+				meta += QStringLiteral(" · 最近登录 ") +
+						(dt.isValid() ? dt.toString(QStringLiteral("MM-dd HH:mm")) : loginAt);
+			}
+
+			QStringList sessionIds;
+			const auto sessionArray = obj.value(QStringLiteral("session_ids")).toArray();
+			for (const auto &sid : sessionArray) {
+				const QString id = sid.toString();
+				if (!id.isEmpty() && id != m_currentSessionId) sessionIds.append(id);
+			}
+
+			auto *item = new QListWidgetItem(QStringLiteral("%1\n%2").arg(name, meta));
+			item->setData(Qt::UserRole, name);
+			item->setData(Qt::UserRole + 1, sessionIds);
+			item->setToolTip(name + QStringLiteral("\n") + meta);
+			m_deviceList->addItem(item);
+			if (current && previous.isEmpty()) selectIndex = m_deviceList->count() - 1;
+			if (!previous.isEmpty() && name == previous) selectIndex = m_deviceList->count() - 1;
 		}
-		if (!previous.isEmpty()) {
-			const int index = m_deviceCombo->findText(previous);
-			if (index > 0) m_deviceCombo->setCurrentIndex(index);
-		}
+		if (m_deviceList->count() > 0) m_deviceList->setCurrentRow(selectIndex);
+		// 列表重建期间屏蔽了信号，这里主动按当前选中设备刷新历史
+		loadHistory(true);
 	});
 }
 
+void MainWindow::showDeviceMenu(const QPoint &pos) {
+	QListWidgetItem *item = m_deviceList->itemAt(pos);
+	if (!item) return;
+	const QString deviceName = item->data(Qt::UserRole).toString();
+	if (deviceName.isEmpty()) return; // 「全部设备」不提供移除
+
+	const QStringList sessionIds = item->data(Qt::UserRole + 1).toStringList();
+	QMenu menu(m_deviceList);
+	QAction *title = menu.addAction(deviceName);
+	title->setEnabled(false);
+	menu.addSeparator();
+	QAction *removeAction = menu.addAction(QStringLiteral("移除设备"));
+	removeAction->setEnabled(!sessionIds.isEmpty());
+	if (sessionIds.isEmpty()) {
+		removeAction->setToolTip(QStringLiteral("当前设备请通过「更多 → 退出登录」下线"));
+	}
+	QAction *note = menu.addAction(QStringLiteral("移除后该设备立即退出登录，剪贴板记录一并删除"));
+	note->setEnabled(false);
+
+	QAction *chosen = menu.exec(m_deviceList->viewport()->mapToGlobal(pos));
+	if (chosen == removeAction && !sessionIds.isEmpty()) {
+		removeDeviceSessions(deviceName, sessionIds);
+	}
+}
+
+void MainWindow::removeDeviceSessions(const QString &deviceName, const QStringList &sessionIds) {
+	const QString tip = QStringLiteral("确定移除设备「%1」吗？\n该设备的登录状态会立即失效，剪贴板记录会一并删除（同名设备仍有其他登录时保留）。")
+							.arg(deviceName);
+	if (QMessageBox::question(this, QStringLiteral("移除设备"), tip) != QMessageBox::Yes) return;
+
+	// 串行撤销该设备名下全部非当前会话；QSharedPointer 保活上下文，QPointer 防止窗口已销毁
+	struct RemoveState {
+		QStringList ids;
+		int index = 0;
+		int deleted = 0;
+		int clipsDeleted = 0;
+		bool failed = false;
+		QString error;
+		std::function<void()> step;
+	};
+	auto state = QSharedPointer<RemoveState>::create();
+	state->ids = sessionIds;
+	QPointer<MainWindow> guard(this);
+	QWeakPointer<RemoveState> weakState = state;
+	state->step = [this, guard, weakState]() {
+		auto state = weakState.toStrongRef();
+		if (!guard || !state) return;
+		if (state->index >= state->ids.size()) {
+			if (state->failed) {
+				statusBar()->showMessage(QStringLiteral("移除失败：") + state->error, 8000);
+			} else {
+				statusBar()->showMessage(QStringLiteral("已移除设备；删除会话 %1 个，剪贴板记录 %2 条")
+											 .arg(state->deleted)
+											 .arg(state->clipsDeleted),
+										 6000);
+			}
+			loadDevices();
+			return;
+		}
+		const QString id = state->ids.at(state->index++);
+		m_api->revokeSession(id, [guard, state](const ApiClient::Result &result) {
+			if (!guard) return;
+			if (!result.ok) {
+				state->failed = true;
+				state->error = result.error;
+			} else {
+				state->deleted += result.data.value(QStringLiteral("deleted")).toInt();
+				state->clipsDeleted += result.data.value(QStringLiteral("clipboard_deleted")).toInt();
+			}
+			state->step();
+		});
+	};
+	state->step();
+}
+
 QString MainWindow::deviceFilter() const {
-	if (m_deviceCombo->currentIndex() <= 0) return QString();
-	QString name = m_deviceCombo->currentText();
-	name.remove(QStringLiteral("（本机）"));
-	return name;
+	if (!m_deviceList || m_deviceList->currentRow() <= 0) return QString();
+	QListWidgetItem *item = m_deviceList->currentItem();
+	return item ? item->data(Qt::UserRole).toString() : QString();
 }
 
 void MainWindow::refreshList() {
@@ -316,7 +465,7 @@ void MainWindow::refreshList() {
 	m_statusLabel->setText(QStringLiteral("%1 · 每 %2 秒同步一次")
 							   .arg(keyword.isEmpty()
 										? QStringLiteral("共 %1 条记录").arg(m_items.size())
-										: QStringLiteral("匹配 %1 / %2 条记录").arg(shown).arg(m_items.size()),
+										: QStringLiteral("搜索「%1」· 匹配 %2 条记录").arg(keyword, QString::number(shown)),
 									QString::number(AppSettings::instance().pollSeconds())));
 }
 
@@ -331,11 +480,14 @@ void MainWindow::addListItem(const ClipItem &item) {
 }
 
 void MainWindow::loadHistory(bool reset) {
-	if (m_loading) return;
-	m_loading = true;
+	const int requestId = ++m_historyRequestId;
 	const qint64 before = reset ? 0 : m_before;
-	m_api->getHistory(PAGE_SIZE, before, deviceFilter(), [this, reset](const ApiClient::Result &result) {
-		m_loading = false;
+	const QString keyword = m_search ? m_search->text().trimmed() : QString();
+	// 搜索为全局模式：跨所有设备按关键词检索，忽略当前设备筛选
+	const QString device = keyword.isEmpty() ? deviceFilter() : QString();
+	m_api->getHistory(PAGE_SIZE, before, device, keyword,
+					  [this, reset, requestId](const ApiClient::Result &result) {
+		if (requestId != m_historyRequestId) return; // 丢弃过期响应
 		if (!result.ok) {
 			statusBar()->showMessage(QStringLiteral("加载失败：") + result.error, 8000);
 			return;
@@ -425,10 +577,7 @@ void MainWindow::clearVisible() {
 
 void MainWindow::openDevices() {
 	DeviceDialog dialog(m_api, this);
-	connect(&dialog, &DeviceDialog::devicesChanged, this, [this] {
-		loadDevices();
-		loadHistory(true);
-	});
+	connect(&dialog, &DeviceDialog::devicesChanged, this, [this] { loadDevices(); });
 	dialog.exec();
 }
 

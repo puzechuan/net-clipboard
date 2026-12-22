@@ -46,7 +46,7 @@ public:
 	void revokeSession(const QString &sessionId, Callback cb);
 	void revokeOtherSessions(Callback cb);
 	void getLatest(qint64 after, Callback cb);
-	void getHistory(int limit, qint64 before, const QString &device, Callback cb);
+	void getHistory(int limit, qint64 before, const QString &device, const QString &q, Callback cb);
 	void pushClip(const QString &content, const QString &device, const QString &clientId, Callback cb);
 	// id > 0 删除单条；device 非空清空该设备；两者皆空清空全部
 	void deleteClip(qint64 id, const QString &device, Callback cb);
