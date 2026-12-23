@@ -29,6 +29,12 @@
 			}
 		},
 		{
+			"path": "pages/sync-settings/sync-settings",
+			"style": {
+				"navigationBarTitleText": "同步设置"
+			}
+		},
+		{
 			"path": "pages/login/login",
 			"style": {
 				"navigationBarTitleText": "登录"

@@ -1,0 +1,318 @@
+<template>
+	<view class="page">
+		<view class="card">
+			<text class="label">自动同步方式</text>
+			<view class="menu-row" @click="toggleAutoCapture">
+				<text class="menu-text">前台自动采集</text>
+				<text class="switch" :class="autoCapture ? 'switch-on' : ''">{{ autoCapture ? "已开启" : "已关闭" }}</text>
+			</view>
+			<text class="hint">切回 App 时读取系统剪贴板，内容变化就自动同步。iOS 只能捕获最近一次复制。</text>
+			<view class="menu-divider"></view>
+			<view class="menu-row" @click="toggleBackgroundCapture">
+				<text class="menu-text">无障碍后台监听</text>
+				<text class="switch" :class="backgroundCapture ? 'switch-on' : ''">{{ backgroundCapture ? "已开启" : "已关闭" }}</text>
+			</view>
+			<text class="hint">仅 Android。开启后需在系统设置里授权「ZETAI 剪贴板监听」；部分机型受系统限制可能读不到剪贴板。</text>
+			<view class="menu-divider"></view>
+			<view class="menu-row" @click="openAccessibility">
+				<text class="menu-text">无障碍服务状态</text>
+				<text class="menu-value">{{ accessibilityOn ? "系统已授权" : "未授权 / 不支持" }}</text>
+			</view>
+			<text class="hint">选中文本同步：在任意 App 长按选中文字，从菜单选「同步到 ZETAI」，回到 App 后自动上传。</text>
+		</view>
+
+		<view class="card">
+			<text class="label">跨设备同步</text>
+			<view class="menu-row" @click="toggleRemoteWrite">
+				<text class="menu-text">自动写入本机剪贴板</text>
+				<text class="switch" :class="remoteWrite ? 'switch-on' : ''">{{ remoteWrite ? "已开启" : "已关闭" }}</text>
+			</view>
+			<text class="hint">其他设备（电脑 / 另一台手机）新复制的内容会自动写入本机剪贴板，直接粘贴即可使用；本机复制的内容不会写回。需保持「常驻前台通知」开启以接收。部分系统（如 ColorOS）限制后台写入剪贴板，此时会发通知提醒，点按通知或打开 App 即可写入。</text>
+		</view>
+
+		<view class="card">
+			<text class="label">控制中心同步</text>
+			<view class="menu-row" @click="addSyncTile">
+				<text class="menu-text">同步按钮</text>
+				<text class="menu-value">{{ loggedIn ? "添加到控制中心" : "登录后可添加" }}</text>
+			</view>
+			<text class="hint">登录后可在系统控制中心（快捷设置编辑）添加「ZETAI 同步」按钮：点按立即上传当前剪贴板，并拉取其他设备的最新内容写入本机。退出登录后按钮会自动移除。</text>
+		</view>
+
+		<view class="card">
+			<text class="label">后台保活</text>
+			<view class="menu-row" @click="toggleKeepAlive">
+				<text class="menu-text">常驻前台通知</text>
+				<text class="switch" :class="keepAliveOn ? 'switch-on' : ''">{{ keepAliveOn ? "运行中" : (keepAlive ? "待生效" : "已关闭") }}</text>
+			</view>
+			<text class="hint">在通知栏常驻一条低优先级通知，提升进程优先级、减少系统清理后台导致同步中断。需登录，并在开启无障碍后台监听或跨设备自动写入后生效；从最近任务划掉本应用仍会停止同步。</text>
+			<view class="menu-divider"></view>
+			<view class="menu-row" @click="openBatteryOptimization">
+				<text class="menu-text">忽略电池优化</text>
+				<text class="menu-value" :class="batteryIgnored ? 'value-ok' : 'value-warn'">{{ batteryIgnored ? "已允许后台运行" : "未设置，去开启" }}</text>
+			</view>
+			<text class="hint">关闭电池优化后，系统省电策略更不容易停掉 ZETAI 的后台监听与同步。若系统还提供「自启动 / 允许后台运行」，也建议一并开启。</text>
+		</view>
+	</view>
+</template>
+
+<script setup>
+	import {
+		getSettings,
+		updateSettings,
+		isLoggedIn,
+		isAccessibilityEnabled,
+		requestAddSyncTile,
+	} from "../../common/api.js";
+	import {
+		syncNativeConfig,
+		syncAccessibilityState,
+		showAccessibilityRequest,
+		requestAccessibilityPermission,
+		androidKeepAliveSupported,
+		batteryOptimizationIgnored,
+		openBatteryOptimizationRequest,
+		keepAliveRunning,
+		requestKeepAliveNotificationPermission,
+	} from "../../common/capture.js";
+
+	const loggedIn = ref(false);
+	const autoCapture = ref(true);
+	const backgroundCapture = ref(false);
+	const accessibilityOn = ref(false);
+	const keepAlive = ref(true);
+	const keepAliveOn = ref(false);
+	const batteryIgnored = ref(true);
+	const remoteWrite = ref(true);
+
+	function toggleRemoteWrite() {
+		if (!isLoggedIn()) {
+			uni.showToast({ title: "请先登录后再开启", icon: "none" });
+			return;
+		}
+		if (remoteWrite.value) {
+			remoteWrite.value = false;
+			updateSettings({ remoteWrite: false });
+			syncNativeConfig();
+			uni.showToast({ title: "自动写入已关闭", icon: "none" });
+			return;
+		}
+		remoteWrite.value = true;
+		// 开启后接收需要常驻服务存活：顺带打开保活并请求通知权限
+		updateSettings({ remoteWrite: true, keepAlive: true });
+		keepAlive.value = true;
+		requestKeepAliveNotificationPermission();
+		syncNativeConfig();
+		setTimeout(refreshKeepAliveState, 300);
+		uni.showToast({ title: "自动写入已开启", icon: "none" });
+	}
+
+	function refreshKeepAliveState() {
+		keepAlive.value = getSettings().keepAlive !== false;
+		keepAliveOn.value = keepAliveRunning();
+		batteryIgnored.value = batteryOptimizationIgnored();
+	}
+
+	function toggleKeepAlive() {
+		if (keepAlive.value) {
+			updateSettings({ keepAlive: false });
+			keepAlive.value = false;
+			syncNativeConfig();
+			setTimeout(refreshKeepAliveState, 150);
+			uni.showToast({ title: "常驻通知已关闭", icon: "none" });
+			return;
+		}
+		updateSettings({ keepAlive: true });
+		keepAlive.value = true;
+		requestKeepAliveNotificationPermission();
+		syncNativeConfig();
+		setTimeout(refreshKeepAliveState, 300);
+		const s = getSettings();
+		if (!isLoggedIn() || s.backgroundCapture !== true || !isAccessibilityEnabled()) {
+			uni.showToast({ title: "已开启，登录并授权无障碍后台监听后生效", icon: "none", duration: 2200 });
+		} else {
+			uni.showToast({ title: "常驻通知已开启", icon: "none" });
+		}
+	}
+
+	function openBatteryOptimization() {
+		if (!androidKeepAliveSupported()) {
+			uni.showToast({ title: "仅 Android 支持后台保活设置", icon: "none" });
+			return;
+		}
+		batteryIgnored.value = batteryOptimizationIgnored();
+		if (batteryIgnored.value) {
+			uni.showToast({ title: "已允许后台运行（已忽略电池优化）", icon: "none" });
+			return;
+		}
+		uni.showModal({
+			title: "关闭电池优化",
+			content: "系统可能在后台清理 ZETAI，导致无障碍监听与同步中断。接下来如弹出确认框请选择「允许」；若跳到列表页，请找到 ZETAI 并设为不优化 / 允许后台运行。",
+			confirmText: "去设置",
+			cancelText: "暂不",
+			success: (res) => {
+				if (!res.confirm) return;
+				openBatteryOptimizationRequest();
+				// 系统确认框返回时页面不一定触发 onShow，轮询刷新状态
+				startBatteryStatusPoll();
+			},
+		});
+	}
+
+	let batteryPollCount = 0;
+	let batteryPollTimer = 0;
+	function stopBatteryStatusPoll() {
+		if (batteryPollTimer) {
+			clearTimeout(batteryPollTimer);
+			batteryPollTimer = 0;
+		}
+	}
+	function pollBatteryStatus() {
+		batteryPollTimer = 0;
+		const ignored = batteryOptimizationIgnored();
+		batteryIgnored.value = ignored;
+		if (ignored || batteryPollCount >= 60) return;
+		batteryPollCount++;
+		batteryPollTimer = setTimeout(pollBatteryStatus, 500);
+	}
+	function startBatteryStatusPoll() {
+		stopBatteryStatusPoll();
+		batteryPollCount = 0;
+		batteryPollTimer = setTimeout(pollBatteryStatus, 500);
+	}
+
+	function toggleAutoCapture() {
+		autoCapture.value = !autoCapture.value;
+		updateSettings({ autoCapture: autoCapture.value });
+		uni.showToast({ title: autoCapture.value ? "前台自动采集已开启" : "前台自动采集已关闭", icon: "none" });
+	}
+
+	// 控制中心同步按钮：未登录不可添加；Android 13+ 由原生弹系统确认框并用 Toast 反馈结果
+	function addSyncTile() {
+		if (!loggedIn.value) {
+			uni.showToast({ title: "请先登录后再添加", icon: "none" });
+			return;
+		}
+		if (requestAddSyncTile()) return;
+		uni.showToast({ title: "请在系统控制中心编辑中添加「ZETAI 同步」", icon: "none" });
+	}
+
+	function toggleBackgroundCapture() {
+		if (backgroundCapture.value) {
+			// 记录「用户显式关闭」，避免系统授权还在时被自动同步逻辑重新打开
+			backgroundCapture.value = false;
+			updateSettings({ backgroundCapture: false, backgroundCaptureExplicitOff: true });
+			syncNativeConfig();
+			setTimeout(refreshKeepAliveState, 150);
+			uni.showToast({ title: "后台监听已关闭", icon: "none" });
+			return;
+		}
+		// 系统已授权：直接打开，无需再去系统设置
+		if (isAccessibilityEnabled()) {
+			backgroundCapture.value = true;
+			accessibilityOn.value = true;
+			updateSettings({ backgroundCapture: true, backgroundCaptureExplicitOff: false });
+			syncNativeConfig();
+			requestKeepAliveNotificationPermission();
+			setTimeout(refreshKeepAliveState, 300);
+			uni.showToast({ title: "后台监听已开启", icon: "none" });
+			return;
+		}
+		// 未授权：先请求无障碍权限，用户确认「去开启」后才落开关并跳到系统设置
+		uni.showModal({
+			title: "请求无障碍权限",
+			content: "将前往系统设置开启「ZETAI 剪贴板监听」无障碍服务。部分机型受 Android 限制可能无法读取剪贴板。",
+			confirmText: "去开启",
+			cancelText: "暂不",
+			success: (res) => {
+				if (!res.confirm) return;
+				backgroundCapture.value = true;
+				requestAccessibilityPermission();
+			},
+		});
+	}
+
+	function openAccessibility() {
+		accessibilityOn.value = syncAccessibilityState();
+		if (accessibilityOn.value) uni.showToast({ title: "系统已授权无障碍服务", icon: "none" });
+		else showAccessibilityRequest();
+	}
+
+	onShow(() => {
+		const settings = getSettings();
+		loggedIn.value = isLoggedIn();
+		autoCapture.value = settings.autoCapture !== false;
+		accessibilityOn.value = syncAccessibilityState();
+		backgroundCapture.value = settings.backgroundCapture === true;
+		remoteWrite.value = settings.remoteWrite !== false;
+		syncNativeConfig();
+		refreshKeepAliveState();
+		// 常驻服务异步启动，稍后再刷新一次真实运行状态
+		setTimeout(refreshKeepAliveState, 500);
+	});
+
+	onUnload(() => {
+		stopBatteryStatusPoll();
+	});
+</script>
+
+<style>
+	.page {
+		padding: 14px;
+	}
+	.card {
+		background-color: #ffffff;
+		border: 1px solid #e3e3e3;
+		border-radius: 18px;
+		padding: 16px;
+		margin-bottom: 14px;
+	}
+	.label {
+		font-size: 13px;
+		font-weight: 600;
+		color: #0b0b0b;
+		margin-bottom: 6px;
+	}
+	.hint {
+		font-size: 11px;
+		color: #757575;
+		margin-top: 5px;
+		line-height: 1.5;
+	}
+	.menu-row {
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		padding: 14px 0;
+	}
+	.menu-text {
+		font-size: 14px;
+		color: #0b0b0b;
+	}
+	.menu-divider {
+		height: 1px;
+		background-color: #e3e3e3;
+	}
+	.switch {
+		font-size: 12px;
+		color: #757575;
+		padding: 4px 10px;
+		border: 1px solid #e3e3e3;
+		border-radius: 12px;
+	}
+	.switch-on {
+		color: #ffffff;
+		background-color: #111111;
+		border-color: #111111;
+	}
+	.menu-value {
+		font-size: 12px;
+		color: #757575;
+	}
+	.value-ok {
+		color: #1a7f37;
+	}
+	.value-warn {
+		color: #b54708;
+	}
+</style>
