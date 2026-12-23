@@ -96,6 +96,17 @@ object CaptureStore {
 		if (text.isEmpty()) return
 		if (!isEnabled(ctx)) return
 		if (isLocalWrite(ctx, text)) return
+		appendPending(ctx, text)
+	}
+
+	// 用户显式发起（系统分享面板「同步到 ZETAI 剪切板」）：不受后台监听开关与回环标记限制
+	fun enqueueExplicit(ctx: Context, text: String) {
+		if (text.isEmpty()) return
+		appendPending(ctx, text)
+	}
+
+	// 去重后追加到待上传队列
+	private fun appendPending(ctx: Context, text: String) {
 		synchronized(lock) {
 			val p = prefs(ctx)
 			val arr = parsePending(p)
@@ -104,6 +115,18 @@ object CaptureStore {
 			}
 			arr.put(text)
 			p.edit().putString(KEY_PENDING, arr.toString()).apply()
+		}
+	}
+
+	// 某条文本是否仍在待上传队列里（分享页用来判断本次上传是否成功）
+	fun hasPending(ctx: Context, text: String): Boolean {
+		if (text.isEmpty()) return false
+		synchronized(lock) {
+			val arr = parsePending(prefs(ctx))
+			for (i in 0 until arr.length()) {
+				if (arr.optString(i) == text) return true
+			}
+			return false
 		}
 	}
 

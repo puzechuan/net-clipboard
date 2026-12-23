@@ -23,6 +23,21 @@
 			</intent-filter>
 		</activity>
 
+		<!-- 系统分享面板：从任意 App 分享文本时选择「同步到 ZETAI 剪切板」 -->
+		<activity
+			android:name="uts.sdk.modules.utsClipboardCapture.ShareSyncActivity"
+			android:exported="true"
+			android:label="@string/zetai_share_label"
+			android:theme="@android:style/Theme.Translucent.NoTitleBar"
+			android:excludeFromRecents="true"
+			android:noHistory="true">
+			<intent-filter>
+				<action android:name="android.intent.action.SEND" />
+				<category android:name="android.intent.category.DEFAULT" />
+				<data android:mimeType="text/plain" />
+			</intent-filter>
+		</activity>
+
 		<!-- 透明 Activity：请求 Android 13+ 通知运行时权限 -->
 		<activity
 			android:name="uts.sdk.modules.utsClipboardCapture.KeepAlivePermissionActivity"

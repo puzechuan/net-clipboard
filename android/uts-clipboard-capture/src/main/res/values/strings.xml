@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 	<string name="zetai_process_text_label">同步到 ZETAI</string>
+	<string name="zetai_share_label">同步到 ZETAI 剪切板</string>
+	<string name="zetai_share_syncing">正在同步到 ZETAI…</string>
+	<string name="zetai_share_done">已同步到 ZETAI</string>
+	<string name="zetai_share_failed">同步失败，打开 ZETAI 后将自动重试</string>
+	<string name="zetai_share_empty">没有可同步的文本</string>
+	<string name="zetai_share_need_login">请先打开 ZETAI 并登录</string>
+	<string name="zetai_share_too_long">内容超出长度上限，无法同步</string>
 	<string name="zetai_accessibility_label">ZETAI 剪贴板监听</string>
 	<string name="zetai_accessibility_desc">开启后，可在后台监听系统剪贴板的复制内容并自动同步到 ZETAI 剪切板。仅用于同步你主动复制的文本。</string>
 	<string name="zetai_keepalive_channel">剪贴板同步保活</string>

@@ -37,12 +37,19 @@ android/
 ├── uts-clipboard-capture/            # 本项目 UTS 插件对应的 Android Library 模块
 │   ├── build.gradle
 │   └── src/main/
-│       ├── AndroidManifest.xml       # 选中文本菜单 + 无障碍服务
+│       ├── AndroidManifest.xml       # 选中文本菜单 + 系统分享 + 无障碍服务
 │       ├── res/                      # 插件字符串与无障碍配置
 │       └── java/uts/sdk/modules/utsClipboardCapture/
+│           ├── BackgroundUploader.kt
 │           ├── CaptureStore.kt
 │           ├── ClipboardCaptureService.kt
+│           ├── KeepAliveManager.kt
+│           ├── KeepAlivePermissionActivity.kt
+│           ├── KeepAliveService.kt
 │           ├── ProcessTextActivity.kt
+│           ├── RemoteClipboardSyncer.kt
+│           ├── RemoteCopyActivity.kt
+│           ├── ShareSyncActivity.kt
 │           └── index.kt              # UTS 编译生成的桥接/注册代码（每次改 index.uts 后需更新）
 ├── plugins/                          # 原生 SDK 的 gradle 插件 jar
 ├── build.gradle / settings.gradle / gradle.properties
@@ -71,7 +78,7 @@ HBuilderX 中：**发行 → 原生App-本地打包 → 生成本地打包App资
    `android/uts-clipboard-capture/src/main/java/uts/sdk/modules/utsClipboardCapture/index.kt`。
    导出路径通常为 `unpackage/resource/app-android/uni_modules/uts-clipboard-capture/utssdk/app-android/src/index.kt`（以实际导出目录为准）。
    当前仓库里已放了一份从 `unpackage/dist/build/...` 拷贝的版本，**每次修改 `index.uts` 后都要重新导出并覆盖**。
-   - 如果导出的 `src/` 中除 `index.kt` 外还有其它 `.kt` 文件，`CaptureStore.kt` / `ClipboardCaptureService.kt` / `ProcessTextActivity.kt` 已在本模块中，无需重复覆盖（内容相同即可）。
+   - 如果导出的 `src/` 中除 `index.kt` 外还有其它 `.kt` 文件，`CaptureStore.kt` / `ClipboardCaptureService.kt` / `ProcessTextActivity.kt` / `ShareSyncActivity.kt` 等已在本模块中，无需重复覆盖（内容相同即可）。
 
 ### 4. 配置离线打包 AppKey
 
@@ -104,6 +111,12 @@ APK 输出在 `app/build/outputs/apk/release/`。
 
 > 提示：本骨架未提交 `gradlew` 与 `gradle-wrapper.jar`，由 Android Studio 打开时自动生成；`gradle-wrapper.properties` 已固定 Gradle 9.2.1。如果你的 Android Studio 较旧（不支持 AGP 9.0.1），请升级 Android Studio，或按官方旧版文档整体降级 AGP/Gradle/Kotlin。
 
+## 系统分享（分享文本 → 同步到 ZETAI 剪切板）
+
+- 插件清单注册了 `ShareSyncActivity`（`ACTION_SEND` + `text/plain`，透明无标题主题），系统分享面板中显示为「同步到 ZETAI 剪切板」。
+- 点击后取 `EXTRA_TEXT`（缺失时回退 `ClipData` 文本），去掉首尾空白后调用 `CaptureStore.enqueueExplicit()` 入队，再由 `BackgroundUploader.submitAndReport()` 在原生层直传 `/api/clipboard`，并按实际结果提示「已同步到 ZETAI」或「同步失败，打开 ZETAI 后将自动重试」。
+- 这是用户显式操作，不受「后台监听」开关限制；但依赖已保存的同步配置（登录后的服务地址 / token / 设备名），未登录时会提示并打开 App。上传失败的文本保留在 `pending` 队列，回到 App 后由 `flushPendingUploads()` 兜底重试。
+
 ## 后台保活（常驻通知 + 电池优化白名单）
 
 - 插件清单 `uts-clipboard-capture/src/main/AndroidManifest.xml` 已声明：
@@ -132,8 +145,9 @@ APK 输出在 `app/build/outputs/apk/release/`。
 2. 登录后能看到设备与剪贴板记录，推送/同步正常（`uni-network` 生效）。
 3. 系统设置 → 无障碍 中出现「ZETAI 剪贴板监听」，开启后后台复制文本可被采集。
 4. 任意 App 选中文字 → 系统菜单出现「同步到 ZETAI」，点击后回到 App 可上传（`PROCESS_TEXT` 生效）。
-5. 设置 → 后台保活：「常驻前台通知」运行中时通知栏出现「ZETAI 剪切板同步中」；「忽略电池优化」显示「已允许后台运行」。
-6. 设置 → 跨设备同步：另一设备/curl 推送新记录，App 在前台时本机剪贴板自动更新；App 在后台时收到通知，点按通知或回到 App 后本机剪贴板更新（可用 App「同步」页的当前剪贴板内容或输入框粘贴验证）；关闭开关后不再写入。
+5. 任意 App 点分享 → 分享面板出现「同步到 ZETAI 剪切板」，点击后提示「已同步到 ZETAI」，其他设备的剪贴板历史出现该文本（`ACTION_SEND` 生效）；未登录时点击会提示并打开 App。
+6. 设置 → 后台保活：「常驻前台通知」运行中时通知栏出现「ZETAI 剪切板同步中」；「忽略电池优化」显示「已允许后台运行」。
+7. 设置 → 跨设备同步：另一设备/curl 推送新记录，App 在前台时本机剪贴板自动更新；App 在后台时收到通知，点按通知或回到 App 后本机剪贴板更新（可用 App「同步」页的当前剪贴板内容或输入框粘贴验证）；关闭开关后不再写入。
 
 ## 常见问题
 

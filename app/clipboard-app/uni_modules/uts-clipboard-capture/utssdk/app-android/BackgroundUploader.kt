@@ -1,6 +1,8 @@
 package uts.sdk.modules.utsClipboardCapture
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -17,6 +19,7 @@ object BackgroundUploader {
 
 	// 单线程串行上传，避免并发重复提交
 	private val executor = Executors.newSingleThreadExecutor()
+	private val mainHandler = Handler(Looper.getMainLooper())
 
 	fun submit(ctx: Context) {
 		val app = ctx.applicationContext
@@ -24,6 +27,22 @@ object BackgroundUploader {
 			executor.execute { uploadAll(app) }
 		} catch (e: Exception) {
 			Log.w(TAG, "submit failed: " + e.message)
+		}
+	}
+
+	// 系统分享面板使用：先冲掉队列，再回调该条文本是否已成功出队
+	// （false 表示仍在 pending 队列里，等回到 App 后由 JS 兜底重试）
+	fun submitAndReport(ctx: Context, text: String, onResult: (Boolean) -> Unit) {
+		val app = ctx.applicationContext
+		try {
+			executor.execute {
+				uploadAll(app)
+				val ok = !CaptureStore.hasPending(app, text)
+				mainHandler.post { onResult(ok) }
+			}
+		} catch (e: Exception) {
+			Log.w(TAG, "submitAndReport failed: " + e.message)
+			mainHandler.post { onResult(false) }
 		}
 	}
 
