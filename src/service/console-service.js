@@ -1,6 +1,7 @@
 // 控制台服务：管理员管理注册用户与注册开关，管理员和普通用户管理已登录设备。
 
 import { fail, nowSeconds, parsePositiveInt, readJson } from "../honoApp/http.js";
+import { SESSION_MAX_AGE } from "../honoApp/security.js";
 import { allowRegistration, setSetting } from "./config-service.js";
 
 const SESSION_ID_LENGTH = 16;
@@ -50,15 +51,17 @@ function parseId(value) {
 // 移除设备后连带清理其剪贴板记录：仅当该用户名下同名设备已无活跃会话时才删除。
 // device IS ? 兼容 NULL 设备名；须与删除会话的语句放在同一 batch 中、排在其后执行。
 function purgeDeviceClipboard(db, userId, device) {
+	const now = nowSeconds();
 	return db
 		.prepare(
 			`DELETE FROM clipboard WHERE user_id = ? AND device IS ?
 			 AND NOT EXISTS (
 			   SELECT 1 FROM sessions s
 			   WHERE s.user_id = ? AND s.device IS ? AND s.expires_at > ?
+			     AND COALESCE(s.last_active_at, s.created_at) > ?
 			 )`,
 		)
-		.bind(userId, device, userId, device, nowSeconds());
+		.bind(userId, device, userId, device, now, now - SESSION_MAX_AGE);
 }
 
 export function registerConsoleService(api) {
@@ -70,11 +73,12 @@ export function registerConsoleService(api) {
 		if (!paging) return fail(c, 400, "分页参数无效");
 
 		const now = nowSeconds();
+		const cutoff = now - SESSION_MAX_AGE;
 		const currentId = String(c.get("sessionHash") || "").slice(0, SESSION_ID_LENGTH);
 		const where = me.is_admin
-			? "WHERE s.expires_at > ?"
-			: "WHERE s.expires_at > ? AND s.user_id = ?";
-		const scopeParams = me.is_admin ? [now] : [now, me.id];
+			? "WHERE s.expires_at > ? AND COALESCE(s.last_active_at, s.created_at) > ?"
+			: "WHERE s.expires_at > ? AND COALESCE(s.last_active_at, s.created_at) > ? AND s.user_id = ?";
+		const scopeParams = me.is_admin ? [now, cutoff] : [now, cutoff, me.id];
 
 		const countRow = await c.env.DB.prepare(
 			`SELECT COUNT(*) AS count FROM sessions s JOIN users u ON u.id = s.user_id ${where}`,
@@ -86,7 +90,7 @@ export function registerConsoleService(api) {
 		const { results } = await c.env.DB.prepare(
 			`SELECT substr(s.token_hash, 1, ${SESSION_ID_LENGTH}) AS id,
 			        s.user_id, u.username, s.client, s.device, s.ip,
-			        s.created_at, s.expires_at
+			        s.created_at, s.expires_at, s.last_active_at
 			 FROM sessions s JOIN users u ON u.id = s.user_id
 			 ${where}
 			 ORDER BY (substr(s.token_hash, 1, ${SESSION_ID_LENGTH}) = ?) DESC, s.created_at DESC, s.token_hash ASC
@@ -106,6 +110,7 @@ export function registerConsoleService(api) {
 			ip: row.ip ?? null,
 			created_at: row.created_at,
 			expires_at: row.expires_at,
+			last_active_at: row.last_active_at ?? row.created_at,
 			current: row.id === currentId,
 		}));
 		return c.json({ sessions, ...pagingMeta(total, paging.page, paging.pageSize) });
@@ -192,17 +197,19 @@ export function registerConsoleService(api) {
 		if (!paging) return fail(c, 400, "分页参数无效");
 
 		const now = nowSeconds();
+		const cutoff = now - SESSION_MAX_AGE;
 		const countRow = await c.env.DB.prepare("SELECT COUNT(*) AS count FROM users").first();
 		const total = Number(countRow?.count) || 0;
 
 		const { results } = await c.env.DB.prepare(
 			`SELECT u.id, u.username, u.email, u.is_admin, u.disabled, u.created_at,
-			        (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND s.expires_at > ?) AS session_count
+			        (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND s.expires_at > ?
+			           AND COALESCE(s.last_active_at, s.created_at) > ?) AS session_count
 			 FROM users u
 			 ORDER BY u.is_admin DESC, u.id ASC
 			 LIMIT ? OFFSET ?`,
 		)
-			.bind(now, paging.pageSize, paging.offset)
+			.bind(now, cutoff, paging.pageSize, paging.offset)
 			.all();
 
 		const users = (results || []).map((row) => ({

@@ -35,7 +35,7 @@ private:
 	void refreshConfig();
 	void onLoggedIn();
 	void onSessionExpired();
-	void loadDevices();
+	void loadDevices(bool reloadHistory = true);
 	void showDeviceMenu(const QPoint &pos);
 	void removeDeviceSessions(const QString &deviceName, const QStringList &sessionIds);
 	void loadHistory(bool reset);
@@ -52,6 +52,7 @@ private:
 	void doLogout();
 	void setSyncEnabled(bool enabled);
 	void updateSyncAction();
+	void startHeartbeat();
 
 	ApiClient *m_api;
 	ClipboardSync *m_sync;
@@ -61,6 +62,7 @@ private:
 	QLabel *m_statusLabel = nullptr;
 	QLineEdit *m_search = nullptr;
 	QTimer *m_searchTimer = nullptr;
+	QTimer *m_heartbeatTimer = nullptr;
 	QListWidget *m_deviceList = nullptr;
 	QLabel *m_deviceCountLabel = nullptr;
 	QPushButton *m_refreshButton = nullptr;

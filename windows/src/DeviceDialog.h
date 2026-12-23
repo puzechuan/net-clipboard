@@ -14,6 +14,7 @@ struct SessionRow {
 	QString client;
 	QString ip;
 	QString createdAt;
+	QString lastActiveAt;
 	bool current = false;
 };
 

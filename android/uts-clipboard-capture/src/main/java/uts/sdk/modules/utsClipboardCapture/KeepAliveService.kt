@@ -21,6 +21,8 @@ class KeepAliveService : Service() {
 	private val pollHandler = Handler(Looper.getMainLooper())
 	private val pollRunnable = object : Runnable {
 		override fun run() {
+			// 常驻服务存活时顺带每小时上报一次登录状态（内部按时间节流）
+			SessionHeartbeat.maybeReport(applicationContext)
 			RemoteClipboardSyncer.poll(applicationContext)
 			pollHandler.postDelayed(this, REMOTE_POLL_INTERVAL_MS)
 		}

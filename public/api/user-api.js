@@ -42,6 +42,11 @@ export function logout() {
 	return request("/api/logout", { method: "POST" });
 }
 
+// 登录状态心跳：每小时上报一次，服务端刷新最近登录时间并顺延会话有效期
+export function heartbeat() {
+	return request("/api/heartbeat", { method: "POST" });
+}
+
 export function changePassword({ code, newPassword }) {
 	return request("/api/me/password", {
 		method: "POST",

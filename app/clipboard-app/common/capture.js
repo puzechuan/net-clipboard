@@ -23,6 +23,7 @@ import {
 	requestNotificationPermission,
 	setRemoteWrite,
 	flushRemoteWrite,
+	heartbeat,
 } from "./api.js";
 
 function foregroundCaptureEnabled() {
@@ -129,6 +130,52 @@ export async function flushPendingUploads() {
 	}
 }
 
+// ===== 登录状态心跳 =====
+// 每个小时向服务端上报一次在线状态，服务端据此刷新最近登录时间并顺延会话有效期；
+// 连续 7 天没有上报过的设备会话会失效（原生常驻服务存活时也会独立上报一次/小时）。
+const HEARTBEAT_KEY = "net_clipboard_heartbeat_at";
+const HEARTBEAT_INTERVAL_MS = 60 * 60 * 1000;
+let heartbeatTimer = null;
+let heartbeatStarted = false;
+
+function lastHeartbeatAt() {
+	try {
+		const value = Number(uni.getStorageSync(HEARTBEAT_KEY) || 0);
+		return Number.isFinite(value) ? value : 0;
+	} catch (e) {
+		return 0;
+	}
+}
+
+async function reportHeartbeat() {
+	if (!isLoggedIn()) return;
+	const res = await heartbeat();
+	if (res && res.ok) {
+		try {
+			uni.setStorageSync(HEARTBEAT_KEY, Date.now());
+		} catch (e) {}
+	} else if (res && res.unauthorized) {
+		try {
+			uni.removeStorageSync(HEARTBEAT_KEY);
+		} catch (e) {}
+	}
+}
+
+// 应用启动/回到前台（syncNativeConfig 内调用）及登录后触发：
+// 距上次成功上报已满 1 小时才补报；进程存活期间由定时器每小时上报。
+export function ensureHeartbeat() {
+	if (!isLoggedIn()) return;
+	if (!heartbeatStarted) {
+		heartbeatStarted = true;
+		heartbeatTimer = setInterval(() => {
+			if (isLoggedIn()) reportHeartbeat();
+		}, HEARTBEAT_INTERVAL_MS);
+	}
+	if (Date.now() - lastHeartbeatAt() >= HEARTBEAT_INTERVAL_MS) {
+		reportHeartbeat();
+	}
+}
+
 // 把设置里的后台采集开关同步给原生插件，并刷新服务端长度上限；
 // 同时把登录凭据同步给原生，让无障碍服务捕获后可在后台直接上传（Android 10+ 无法后台读剪贴板）。
 export function syncNativeConfig() {
@@ -140,6 +187,8 @@ export function syncNativeConfig() {
 	setSyncConfig(settings.server, settings.token, settings.device, String(fallbackMax));
 	// 跨设备自动写入：把开关同步给常驻服务（开启时由常驻服务拉取其他设备的新记录并写剪贴板）
 	setRemoteWrite(settings.remoteWrite !== false);
+	// 原生常驻服务/前台时每小时上报登录状态（节流：距上次成功上报不足 1 小时不发请求）
+	ensureHeartbeat();
 	// 若之前因系统限制（后台禁止写剪贴板）暂存了远程内容，回到前台立即补写
 	flushRemoteWrite();
 	// 常驻前台通知：登录后且未手动关闭保活，并满足以下任一条件时运行：

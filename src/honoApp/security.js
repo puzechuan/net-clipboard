@@ -6,7 +6,8 @@ import { fail, nowSeconds } from "./http.js";
 import { isInitialized } from "../service/init-state.js";
 
 const COOKIE_NAME = "nc_session";
-const SESSION_MAX_AGE = 7 * 24 * 60 * 60; // 7 天
+// 会话有效期 7 天：每次心跳上报会把有效期从当前时刻顺延 7 天；连续 7 天未上报即失效
+export const SESSION_MAX_AGE = 7 * 24 * 60 * 60;
 
 // 白名单中的接口无需登录即可访问；其他 /api/* 接口统一要求登录。
 export const PUBLIC_ROUTES = [
@@ -114,12 +115,33 @@ export async function getSession(c) {
 	const { token } = getSessionToken(c.req.raw);
 	if (!token) return null;
 	const tokenHash = await sha256Hex(token);
+	const now = nowSeconds();
+	// 同时校验过期时间与最近上报时间：即使 expires_at 未及时顺延，
+	// 连续 7 天没有心跳上报的会话也一律视为已注销
 	const row = await c.env.DB.prepare(
-		"SELECT s.user_id FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ? AND u.disabled = 0",
+		`SELECT s.user_id FROM sessions s JOIN users u ON u.id = s.user_id
+		 WHERE s.token_hash = ? AND s.expires_at > ?
+		   AND COALESCE(s.last_active_at, s.created_at) > ?
+		   AND u.disabled = 0`,
 	)
-		.bind(tokenHash, nowSeconds())
+		.bind(tokenHash, now, now - SESSION_MAX_AGE)
 		.first();
 	return row ? { userId: row.user_id, tokenHash } : null;
+}
+
+// 心跳上报：刷新最近登录/活跃时间并把会话有效期顺延 7 天；会话已失效返回 null
+export async function touchSession(c) {
+	const now = nowSeconds();
+	const expiresAt = now + SESSION_MAX_AGE;
+	const info = await c.env.DB.prepare(
+		`UPDATE sessions SET last_active_at = ?, expires_at = ?
+		 WHERE token_hash = ? AND user_id = ?
+		   AND expires_at > ? AND COALESCE(last_active_at, created_at) > ?`,
+	)
+		.bind(now, expiresAt, c.get("sessionHash"), c.get("userId"), now, now - SESSION_MAX_AGE)
+		.run();
+	if (!info.meta?.changes) return null;
+	return { last_active_at: now, expires_at: expiresAt };
 }
 
 export async function getSessionUserId(c) {
@@ -187,12 +209,16 @@ export async function signIn(c, userId, options = {}) {
 	const ip =
 		cleanLabel(request.headers.get("cf-connecting-ip") || forwarded.split(",")[0], 64) || null;
 
-	// 顺手清理过期会话，避免表无限增长
-	await c.env.DB.prepare("DELETE FROM sessions WHERE expires_at <= ?").bind(now).run();
+	// 顺手清理过期或连续 7 天未上报心跳的会话，避免表无限增长
 	await c.env.DB.prepare(
-		"INSERT INTO sessions (token_hash, user_id, expires_at, created_at, client, device, user_agent, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+		"DELETE FROM sessions WHERE expires_at <= ? OR COALESCE(last_active_at, created_at) <= ?",
 	)
-		.bind(tokenHash, userId, now + SESSION_MAX_AGE, now, client, device, userAgent, ip)
+		.bind(now, now - SESSION_MAX_AGE)
+		.run();
+	await c.env.DB.prepare(
+		"INSERT INTO sessions (token_hash, user_id, expires_at, created_at, last_active_at, client, device, user_agent, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+	)
+		.bind(tokenHash, userId, now + SESSION_MAX_AGE, now, now, client, device, userAgent, ip)
 		.run();
 	c.header(
 		"set-cookie",
@@ -211,6 +237,13 @@ export async function signOut(c) {
 			.run();
 	}
 	c.header("set-cookie", `${COOKIE_NAME}=; ${cookieOptions(c.req.raw, 0)}`);
+}
+
+// 心跳上报成功后顺延浏览器会话 Cookie 的过期时间，避免服务端会话续期了但 Cookie 先过期
+export function renewSessionCookie(c) {
+	const { token, source } = getSessionToken(c.req.raw);
+	if (source !== "cookie" || !token) return;
+	c.header("set-cookie", `${COOKIE_NAME}=${token}; ${cookieOptions(c.req.raw, SESSION_MAX_AGE)}`);
 }
 
 export function isPublicRoute(method, pathname) {

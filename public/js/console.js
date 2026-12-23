@@ -11,6 +11,7 @@ import {
 } from "../api/console-api.js";
 import { escapeHtml, toast, expireSession } from "./auth-common.js";
 import { mountUserMenu } from "./user-menu.js";
+import { startHeartbeat } from "./heartbeat.js";
 
 const $ = (selector) => document.querySelector(selector);
 const PAGE_SIZE = 10;
@@ -102,7 +103,7 @@ function renderSessions() {
 					</div>
 					<div class="row-meta">
 						<span class="tag">${escapeHtml(clientLabel)}</span>
-						<span>登录于 ${escapeHtml(formatTime(session.created_at))}</span>
+						<span>最近登录 ${escapeHtml(formatTime(session.last_active_at || session.created_at))}</span>
 						<span>有效至 ${escapeHtml(formatTime(session.expires_at))}</span>
 					</div>
 				</div>
@@ -377,6 +378,9 @@ async function boot() {
 		mountUserMenu($("#account"), user, {
 			items: [{ label: "返回剪贴板", href: "/" }],
 			redirect: "/login",
+		});
+		startHeartbeat(() => {
+			loadSessions(state.sessionsPage, { quiet: true });
 		});
 	} catch (error) {
 		if (error.status === 401) return expireSession();

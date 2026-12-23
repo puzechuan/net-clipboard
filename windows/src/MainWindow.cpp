@@ -70,6 +70,18 @@ MainWindow::MainWindow(QWidget *parent)
 		loadDevices();
 	});
 
+	// 登录状态心跳：每小时上报一次，服务端刷新最近登录时间并顺延会话有效期
+	m_heartbeatTimer = new QTimer(this);
+	m_heartbeatTimer->setInterval(60 * 60 * 1000);
+	connect(m_heartbeatTimer, &QTimer::timeout, this, [this] {
+		if (AppSettings::instance().isLoggedIn()) {
+			m_api->heartbeat([this](const ApiClient::Result &result) {
+				// 心跳成功后刷新设备列表，让「最近登录」时间同步更新（不打断当前历史浏览）
+				if (result.ok) loadDevices(false);
+			});
+		}
+	});
+
 	if (settings.isLoggedIn()) {
 		onLoggedIn();
 	} else {
@@ -299,13 +311,24 @@ void MainWindow::onLoggedIn() {
 	m_api->setServer(settings.server());
 	m_api->setToken(settings.token());
 	refreshConfig();
+	startHeartbeat();
 	m_statusLabel->setText(QStringLiteral("%1 @ %2")
 							   .arg(settings.username(), settings.server()));
 	setSyncEnabled(true);
 	loadDevices();
 }
 
+void MainWindow::startHeartbeat() {
+	if (!m_heartbeatTimer) return;
+	// 进入主界面立即上报一次，之后每小时一次
+	if (AppSettings::instance().isLoggedIn()) {
+		m_api->heartbeat([](const ApiClient::Result &) {});
+	}
+	m_heartbeatTimer->start();
+}
+
 void MainWindow::onSessionExpired() {
+	if (m_heartbeatTimer) m_heartbeatTimer->stop();
 	m_sync->stop();
 	updateSyncAction();
 	AppSettings::instance().clearSession();
@@ -316,8 +339,8 @@ void MainWindow::onSessionExpired() {
 	showLogin();
 }
 
-void MainWindow::loadDevices() {
-	m_api->getDevices([this](const ApiClient::Result &result) {
+void MainWindow::loadDevices(bool reloadHistory) {
+	m_api->getDevices([this, reloadHistory](const ApiClient::Result &result) {
 		if (!result.ok) return;
 		const QString previous = deviceFilter();
 		m_currentSessionId = result.data.value(QStringLiteral("current_session_id")).toString();
@@ -368,7 +391,7 @@ void MainWindow::loadDevices() {
 		}
 		if (m_deviceList->count() > 0) m_deviceList->setCurrentRow(selectIndex);
 		// 列表重建期间屏蔽了信号，这里主动按当前选中设备刷新历史
-		loadHistory(true);
+		if (reloadHistory) loadHistory(true);
 	});
 }
 
@@ -589,6 +612,7 @@ void MainWindow::openSettings() {
 	connect(&dialog, &SettingsDialog::settingsChanged, this, [this] { m_sync->reloadSettings(); });
 	if (dialog.exec() != QDialog::Accepted) return;
 	if (dialog.serverChanged()) {
+		if (m_heartbeatTimer) m_heartbeatTimer->stop();
 		m_sync->stop();
 		updateSyncAction();
 		AppSettings::instance().clearSession();
@@ -601,6 +625,7 @@ void MainWindow::openSettings() {
 
 void MainWindow::doLogout() {
 	m_api->logout([this](const ApiClient::Result &) {
+		if (m_heartbeatTimer) m_heartbeatTimer->stop();
 		m_sync->stop();
 		updateSyncAction();
 		AppSettings::instance().clearSession();

@@ -2,7 +2,7 @@
 
 import { DEFAULT_PBKDF2_ITERATIONS, hashSecret, verifySecret } from "../crypto.js";
 import { fail, failFromError, nowSeconds, publicUser, readJson } from "../honoApp/http.js";
-import { signIn, signOut } from "../honoApp/security.js";
+import { renewSessionCookie, signIn, signOut, touchSession } from "../honoApp/security.js";
 import {
 	EmailCodeError,
 	consumeEmailCode,
@@ -147,6 +147,23 @@ export function registerUserService(api) {
 	api.post("/logout", async (c) => {
 		await signOut(c);
 		return c.json({ ok: true });
+	});
+
+	// 登录状态心跳：各端每小时上报一次，刷新最近登录时间并顺延会话有效期；
+	// 连续 7 天没有上报过的设备会话会失效并被清理
+	api.post("/heartbeat", async (c) => {
+		const result = await touchSession(c);
+		if (!result) {
+			await signOut(c);
+			return fail(c, 401, "登录已失效");
+		}
+		renewSessionCookie(c);
+		return c.json({
+			ok: true,
+			last_active_at: result.last_active_at,
+			expires_at: result.expires_at,
+			server_time: result.last_active_at,
+		});
 	});
 
 	api.get("/me", async (c) => {

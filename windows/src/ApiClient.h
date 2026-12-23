@@ -37,6 +37,8 @@ public:
 	void sendChangePasswordCode(Callback cb);
 	void changePassword(const QString &code, const QString &newPassword, Callback cb);
 	void logout(Callback cb);
+	// 登录状态心跳：上报后服务端刷新最近登录时间并顺延会话有效期
+	void heartbeat(Callback cb);
 	void getMe(Callback cb);
 
 	void getDevices(Callback cb);

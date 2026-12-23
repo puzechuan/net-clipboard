@@ -11,7 +11,7 @@
 					<text v-if="s.current" class="current-tag">当前设备</text>
 					<view v-else class="remove-btn" @click="removeDevice(s)"><text class="remove-btn-text">移除</text></view>
 				</view>
-				<text class="device-meta">{{ s.client === "app" ? "手机 App" : (s.client === "desktop" ? "Windows 桌面端" : "网页端") }} · 登录于 {{ formatTime(s.created_at) }}</text>
+				<text class="device-meta">{{ s.client === "app" ? "手机 App" : (s.client === "desktop" ? "Windows 桌面端" : "网页端") }} · 最近登录 {{ formatTime(s.last_active_at || s.created_at) }}</text>
 			</view>
 
 			<view v-if="items.length < total" class="more-btn" @click="load(false)">
@@ -44,11 +44,13 @@
 		return (d.getMonth() + 1) + "-" + pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
 	}
 
-	// 当前设备置顶，其余按最近登录时间倒序（兼容尚未更新的线上后端）
+	// 当前设备置顶，其余按最近登录时间倒序
 	function sortSessions(list) {
 		return list.slice().sort((a, b) => {
 			if (!!a.current !== !!b.current) return a.current ? -1 : 1;
-			return Number(b.created_at) - Number(a.created_at);
+			const aTime = Number(a.last_active_at || a.created_at || 0);
+			const bTime = Number(b.last_active_at || b.created_at || 0);
+			return bTime - aTime;
 		});
 	}
 

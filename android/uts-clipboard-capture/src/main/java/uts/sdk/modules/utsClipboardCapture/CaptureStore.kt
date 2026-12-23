@@ -21,6 +21,8 @@ object CaptureStore {
 	private const val KEY_REMOTE_LAST_ID = "remote_last_id"
 	private const val KEY_REMOTE_BASELINE = "remote_baseline"
 	private const val KEY_REMOTE_PENDING = "remote_pending"
+	// 上次原生心跳上报时间（毫秒），用于按小时节流
+	private const val KEY_HEARTBEAT_AT = "session_heartbeat_at"
 	private const val ECHO_WINDOW_MS = 3000L
 	private const val DEFAULT_MAX_LENGTH = 100000
 
@@ -53,6 +55,7 @@ object CaptureStore {
 			if (oldServer != server || oldToken != token) {
 				editor.putBoolean(KEY_REMOTE_BASELINE, true)
 				editor.remove(KEY_REMOTE_PENDING)
+				editor.remove(KEY_HEARTBEAT_AT)
 			}
 			editor.apply()
 		}
@@ -172,9 +175,7 @@ object CaptureStore {
 		}
 	}
 
-	// ===== 跨设备自动写入（其他设备复制的内容写入本机剪贴板） =====
-
-	// 由 JS 层同步开关；每次从关到开都重新建立基线，
+	// ===== 跨设备自动写入（其他设备复制的内容写入本机剪贴板） =====	// 由 JS 层同步开关；每次从关到开都重新建立基线，
 	// 避免把开启前的历史记录一次性写进剪贴板。
 	fun setRemoteWrite(ctx: Context, enabled: Boolean) {
 		synchronized(lock) {
@@ -240,6 +241,15 @@ object CaptureStore {
 				if (s.isNotEmpty() && s != text) next.put(s)
 			}
 			p.edit().putString(KEY_PENDING, next.toString()).apply()
+		}
+	}
+
+	// 原生心跳上次成功上报时间（毫秒）
+	fun getHeartbeatAt(ctx: Context): Long = prefs(ctx).getLong(KEY_HEARTBEAT_AT, 0L)
+
+	fun setHeartbeatAt(ctx: Context, at: Long) {
+		synchronized(lock) {
+			prefs(ctx).edit().putLong(KEY_HEARTBEAT_AT, at).apply()
 		}
 	}
 }

@@ -49,6 +49,7 @@ android/
 │           ├── ProcessTextActivity.kt
 │           ├── RemoteClipboardSyncer.kt
 │           ├── RemoteCopyActivity.kt
+│           ├── SessionHeartbeat.kt
 │           ├── ShareSyncActivity.kt
 │           └── index.kt              # UTS 编译生成的桥接/注册代码（每次改 index.uts 后需更新）
 ├── plugins/                          # 原生 SDK 的 gradle 插件 jar
@@ -129,6 +130,13 @@ APK 输出在 `app/build/outputs/apk/release/`。
   - **忽略电池优化**：优先弹系统「允许应用始终在后台运行」确认框，不支持时退回电池优化列表；页面每 500ms 轮询直到状态生效。
 - 注意：前台通知只能提升进程存活率、减少被 OEM 清理；**不能**绕过 Android 10+ 的后台剪贴板限制。从最近任务划掉 App 或强行停止后，前台服务会停止，系统也会自动关闭无障碍服务。
 
+## 登录状态心跳（每小时上报）
+
+- 服务端 `POST /api/heartbeat` 刷新该设备会话的最近登录时间，并把有效期从当前时刻顺延 7 天；连续 7 天没有上报过的设备会话视为已注销（`401`，需重新登录）。
+- 原生：`KeepAliveService` 的轮询回调顺带调用 `SessionHeartbeat.maybeReport()`，按 `session_heartbeat_at`（SharedPreferences）节流，每小时最多请求一次 `/api/heartbeat`；切换账号/退出登录（token 变化）时重置该时间。
+- JS：`common/capture.js` 的 `ensureHeartbeat()` 在 `syncNativeConfig()`（登录、回到前台、设置变更）时按 `net_clipboard_heartbeat_at`（本地存储）节流上报，并启动每小时定时器；进程存活时与原生服务互为兜底。
+- 设备列表与「设备管理」中的「最近登录」展示的就是心跳上报时间；控制台会话列表同样显示最近登录时间。
+
 ## 跨设备自动写入（其他设备 → 本机剪贴板）
 
 - 开关：设置 →「跨设备同步 → 自动写入本机剪贴板」（默认开启，本地设置项 `remoteWrite`），开启时同步用 `setRemoteWrite` 下发到原生，切换账号/退出登录会重置游标。
@@ -148,6 +156,7 @@ APK 输出在 `app/build/outputs/apk/release/`。
 5. 任意 App 点分享 → 分享面板出现「同步到 ZETAI 剪切板」，点击后提示「已同步到 ZETAI」，其他设备的剪贴板历史出现该文本（`ACTION_SEND` 生效）；未登录时点击会提示并打开 App。
 6. 设置 → 后台保活：「常驻前台通知」运行中时通知栏出现「ZETAI 剪切板同步中」；「忽略电池优化」显示「已允许后台运行」。
 7. 设置 → 跨设备同步：另一设备/curl 推送新记录，App 在前台时本机剪贴板自动更新；App 在后台时收到通知，点按通知或回到 App 后本机剪贴板更新（可用 App「同步」页的当前剪贴板内容或输入框粘贴验证）；关闭开关后不再写入。
+8. 登录状态心跳：启动 App / 常驻服务运行时 logcat 可见 `ZetaiHeartbeat: heartbeat ok`，服务端设备列表的 `last_login_at` / `last_active_at` 更新为上报时刻，`expires_at` 顺延 7 天；`shared_prefs/zetai_capture.xml` 中 `session_heartbeat_at` 记录上报时间。
 
 ## 常见问题
 

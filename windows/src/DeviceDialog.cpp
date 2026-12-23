@@ -94,16 +94,17 @@ void DeviceDialog::load() {
 			row.client = obj.value(QStringLiteral("client")).toString();
 			row.ip = obj.value(QStringLiteral("ip")).toString();
 			row.createdAt = obj.value(QStringLiteral("created_at")).toString();
+			row.lastActiveAt = obj.value(QStringLiteral("last_active_at")).toString();
 			row.current = obj.value(QStringLiteral("current")).toBool();
 			m_rows.push_back(row);
 
 			auto *item = new QListWidgetItem(m_list);
-			item->setText(QStringLiteral("%1%2\n%3 · %4 · %5")
+			item->setText(QStringLiteral("%1%2\n%3 · %4 · 最近登录 %5")
 							  .arg(row.device.isEmpty() ? QStringLiteral("未命名设备") : row.device,
 								   row.current ? QStringLiteral("（本机）") : QString(),
 								   row.client.isEmpty() ? QStringLiteral("未知客户端") : row.client,
 								   row.ip.isEmpty() ? QStringLiteral("无 IP") : row.ip,
-								   row.createdAt));
+								   row.lastActiveAt.isEmpty() ? row.createdAt : row.lastActiveAt));
 			item->setData(Qt::UserRole, row.id);
 			m_list->addItem(item);
 		}

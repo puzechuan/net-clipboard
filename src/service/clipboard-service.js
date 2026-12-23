@@ -1,6 +1,7 @@
 // 剪贴板服务：手机端推送、网页端读取最新/历史、删除与清空（按登录用户隔离）
 
 import { fail, failFromError, parsePositiveInt, publicClip, readJson } from "../honoApp/http.js";
+import { SESSION_MAX_AGE } from "../honoApp/security.js";
 import { maxContentLength } from "./config-service.js";
 
 const DEFAULT_HISTORY_LIMIT = 20;
@@ -202,17 +203,19 @@ export function registerClipboardService(api) {
 	});
 
 	// 当前账号的已登录设备（按设备名聚合多次登录）
+	// last_login_at 取该设备最近一次心跳上报/活跃时间，客户端每小时上报后动态更新
 	api.get("/clipboard/devices", async (c) => {
 		const userId = c.get("userId");
 		const currentId = String(c.get("sessionHash") || "").slice(0, SESSION_ID_LENGTH);
 		const now = Math.floor(Date.now() / 1000);
 		const { results } = await c.env.DB.prepare(
-			`SELECT substr(token_hash, 1, ${SESSION_ID_LENGTH}) AS id, client, device, created_at
+			`SELECT substr(token_hash, 1, ${SESSION_ID_LENGTH}) AS id, client, device, created_at, last_active_at
 			 FROM sessions
 			 WHERE user_id = ? AND expires_at > ?
+			   AND COALESCE(last_active_at, created_at) > ?
 			 ORDER BY created_at DESC`,
 		)
-			.bind(userId, now)
+			.bind(userId, now, now - SESSION_MAX_AGE)
 			.all();
 
 		const grouped = new Map();
@@ -220,18 +223,24 @@ export function registerClipboardService(api) {
 			const device =
 				row.device ||
 				(row.client === "app" ? "手机 App" : row.client === "desktop" ? "Windows 桌面端" : "浏览器");
+			const activeAt = Number(row.last_active_at ?? row.created_at) || 0;
 			const existing = grouped.get(device);
 			if (!existing) {
 				grouped.set(device, {
 					device,
 					client: row.client,
 					current: row.id === currentId,
-					last_login_at: row.created_at,
+					last_login_at: activeAt,
+					last_active_at: activeAt,
 					session_ids: [row.id],
 				});
 			} else {
 				if (row.id === currentId) existing.current = true;
 				existing.session_ids.push(row.id);
+				if (activeAt > existing.last_login_at) {
+					existing.last_login_at = activeAt;
+					existing.last_active_at = activeAt;
+				}
 			}
 		}
 		// session_ids 供前端右键「移除设备」精确撤销该设备名下全部会话；

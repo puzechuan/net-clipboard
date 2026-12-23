@@ -407,8 +407,7 @@ describe("用户注册与登录", () => {
 		expect(me.status).toBe(401);
 	});
 
-	it("App 客户端登录返回会话 token，可用 Bearer 访问", async () => {
-		await register("dave");
+	it("App 客户端登录返回会话 token，可用 Bearer 访问", async () => {		await register("dave");
 		const login = await postJson(
 			"/api/login",
 			{ username: "dave", password: "correct-horse-battery" },
@@ -439,6 +438,82 @@ describe("用户注册与登录", () => {
 			headers: { authorization: "Bearer not-a-real-token" },
 		});
 		expect(bad.status).toBe(401);
+	});
+
+	it("心跳上报刷新最近登录时间并顺延会话，7 天未上报的会话失效", async () => {
+		await register("heartbeat-user");
+		const login = await postJson(
+			"/api/login",
+			{ username: "heartbeat-user", password: "correct-horse-battery" },
+			{ "x-client": "app" },
+		);
+		expect(login.status).toBe(200);
+		const { token } = await login.json();
+		const auth = { authorization: `Bearer ${token}` };
+
+		let devicesRes = await SELF.fetch("http://example.com/api/clipboard/devices", { headers: auth });
+		expect(devicesRes.status).toBe(200);
+		let devices = (await devicesRes.json()).devices;
+		expect(devices.find((d) => d.current).last_login_at).toBeGreaterThan(0);
+
+		// 模拟 2 小时前登录且此后未上报
+		const nowSec = Math.floor(Date.now() / 1000);
+		const twoHoursAgo = nowSec - 2 * 3600;
+		await env.DB.prepare(
+			`UPDATE sessions SET created_at = ?, last_active_at = ?, expires_at = ?
+			 WHERE user_id = (SELECT id FROM users WHERE username = ?)`,
+		)
+			.bind(twoHoursAgo, twoHoursAgo, nowSec + 3600, "heartbeat-user")
+			.run();
+
+		const hb = await SELF.fetch("http://example.com/api/heartbeat", {
+			method: "POST",
+			headers: auth,
+		});
+		expect(hb.status).toBe(200);
+		const hbBody = await hb.json();
+		expect(hbBody.ok).toBe(true);
+		expect(hbBody.last_active_at).toBeGreaterThanOrEqual(nowSec);
+		expect(hbBody.expires_at - hbBody.last_active_at).toBe(7 * 24 * 60 * 60);
+
+		// 设备列表的最近登录时间同步为心跳上报时间
+		devicesRes = await SELF.fetch("http://example.com/api/clipboard/devices", { headers: auth });
+		devices = (await devicesRes.json()).devices;
+		expect(devices.find((d) => d.current).last_login_at).toBe(hbBody.last_active_at);
+
+		// 未登录不能上报心跳
+		const anon = await SELF.fetch("http://example.com/api/heartbeat", { method: "POST" });
+		expect(anon.status).toBe(401);
+
+		// 网页端 Cookie 会话心跳后也会顺延 Cookie 有效期
+		const webLogin = await postJson("/api/login", {
+			username: "heartbeat-user",
+			password: "correct-horse-battery",
+		});
+		expect(webLogin.status).toBe(200);
+		const cookie = sessionCookie(webLogin);
+		const webHb = await SELF.fetch("http://example.com/api/heartbeat", {
+			method: "POST",
+			headers: { cookie },
+		});
+		expect(webHb.status).toBe(200);
+		expect(webHb.headers.get("set-cookie")).toContain("Max-Age=604800");
+
+		// 超过 7 天没有任何上报：即使 expires_at 尚未到期，会话也视为已注销
+		const longAgo = nowSec - 8 * 24 * 3600;
+		await env.DB.prepare(
+			`UPDATE sessions SET last_active_at = ?, expires_at = ?
+			 WHERE user_id = (SELECT id FROM users WHERE username = ?)`,
+		)
+			.bind(longAgo, nowSec + 3600, "heartbeat-user")
+			.run();
+		const me = await SELF.fetch("http://example.com/api/me", { headers: auth });
+		expect(me.status).toBe(401);
+		const stale = await SELF.fetch("http://example.com/api/heartbeat", {
+			method: "POST",
+			headers: auth,
+		});
+		expect(stale.status).toBe(401);
 	});
 
 	it("桌面客户端登录返回会话 token，设备身份标记为 Windows 桌面端", async () => {
@@ -1221,15 +1296,16 @@ describe("定时清理", () => {
 		await setCreatedAt(recentPush.body.item.id, new Date(scheduledTime - 6 * dayMs).toISOString());
 		await setCreatedAt(otherOldPush.body.item.id, new Date(scheduledTime - 8 * dayMs).toISOString());
 
-		// 过期与未过期的会话、验证码各造一条
-		const insertSession = (hash, expiresAt) =>
+		// 过期、未过期但连续 8 天未上报心跳、正常的会话各造一条
+		const insertSession = (hash, expiresAt, lastActiveAt = null) =>
 			env.DB.prepare(
-				"INSERT INTO sessions (token_hash, user_id, expires_at, created_at, client, device, user_agent, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+				"INSERT INTO sessions (token_hash, user_id, expires_at, created_at, last_active_at, client, device, user_agent, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
 			)
-				.bind(hash, userId, expiresAt, nowSec, "web", null, "", "")
+				.bind(hash, userId, expiresAt, nowSec, lastActiveAt, "web", null, "", "")
 				.run();
-		await insertSession("expired-session-hash", nowSec - 10);
-		await insertSession("valid-session-hash", nowSec + 3600);
+		await insertSession("expired-session-hash", nowSec - 10, nowSec - 600);
+		await insertSession("idle-session-hash", nowSec + 3600, nowSec - 8 * 86400);
+		await insertSession("valid-session-hash", nowSec + 3600, nowSec);
 
 		const expiredEmail = "cleanup-code-expired@example.com";
 		const validEmail = "cleanup-code-valid@example.com";
@@ -1255,6 +1331,10 @@ describe("定时清理", () => {
 			.bind("expired-session-hash")
 			.first();
 		expect(expiredSession).toBeNull();
+		const idleSession = await env.DB.prepare("SELECT token_hash FROM sessions WHERE token_hash = ?")
+			.bind("idle-session-hash")
+			.first();
+		expect(idleSession).toBeNull();
 		const validSession = await env.DB.prepare("SELECT token_hash FROM sessions WHERE token_hash = ?")
 			.bind("valid-session-hash")
 			.first();

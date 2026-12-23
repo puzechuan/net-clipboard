@@ -132,6 +132,10 @@ void ApiClient::logout(Callback cb) {
 	request(QStringLiteral("POST"), QStringLiteral("/api/logout"), {}, {}, cb);
 }
 
+void ApiClient::heartbeat(Callback cb) {
+	request(QStringLiteral("POST"), QStringLiteral("/api/heartbeat"), {}, {}, cb);
+}
+
 void ApiClient::getMe(Callback cb) {
 	request(QStringLiteral("GET"), QStringLiteral("/api/me"), {}, {}, cb);
 }

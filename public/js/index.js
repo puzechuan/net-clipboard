@@ -9,6 +9,7 @@ import {
 	revokeDeviceSession,
 } from "../api/clipboard-api.js";
 import { mountUserMenu } from "./user-menu.js";
+import { startHeartbeat } from "./heartbeat.js";
 import { escapeHtml, toast, expireSession } from "./auth-common.js";
 
 const $ = (selector) => document.querySelector(selector);
@@ -688,6 +689,9 @@ async function boot() {
 		mountUserMenu($("#account"), user, {
 			items: [{ label: "控制台", href: "/console" }],
 			redirect: "/login",
+		});
+		startHeartbeat(() => {
+			reloadAll();
 		});
 	} catch (error) {
 		if (error.status === 401) return expireSession();
