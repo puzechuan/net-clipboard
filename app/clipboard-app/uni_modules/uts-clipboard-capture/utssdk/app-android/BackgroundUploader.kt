@@ -7,7 +7,9 @@ import android.util.Log
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 // 原生后台直传：Android 10+ 禁止后台进程读取系统剪贴板，
 // 但无障碍服务捕获到文本后由本进程直接发 HTTP 请求上传是允许的，
@@ -30,6 +32,27 @@ object BackgroundUploader {
 		}
 	}
 
+	// 控制中心同步按钮使用：在调用线程等待队列全部上传完，返回是否全部成功
+	fun flushSync(ctx: Context): Boolean {
+		val app = ctx.applicationContext
+		val latch = CountDownLatch(1)
+		var ok = false
+		try {
+			executor.execute {
+				try {
+					ok = uploadAll(app)
+				} finally {
+					latch.countDown()
+				}
+			}
+			if (!latch.await(20, TimeUnit.SECONDS)) return false
+		} catch (e: Exception) {
+			Log.w(TAG, "flushSync failed: " + e.message)
+			return false
+		}
+		return ok
+	}
+
 	// 系统分享面板使用：先冲掉队列，再回调该条文本是否已成功出队
 	// （false 表示仍在 pending 队列里，等回到 App 后由 JS 兜底重试）
 	fun submitAndReport(ctx: Context, text: String, onResult: (Boolean) -> Unit) {
@@ -46,9 +69,9 @@ object BackgroundUploader {
 		}
 	}
 
-	private fun uploadAll(ctx: Context) {
+	private fun uploadAll(ctx: Context): Boolean {
 		val cfg = CaptureStore.getSyncConfig(ctx)
-		if (cfg.server.isEmpty() || cfg.token.isEmpty() || cfg.device.isEmpty()) return
+		if (cfg.server.isEmpty() || cfg.token.isEmpty() || cfg.device.isEmpty()) return false
 		val items = CaptureStore.pending(ctx)
 		for (text in items) {
 			if (text.isEmpty()) {
@@ -63,9 +86,10 @@ object BackgroundUploader {
 				CaptureStore.removePending(ctx, text)
 			} else {
 				// 网络异常或服务端拒绝：保留在队列里，等下次触发或回到 App 由 JS 兜底重试
-				break
+				return false
 			}
 		}
+		return true
 	}
 
 	private fun uploadOne(ctx: Context, cfg: CaptureStore.SyncConfig, text: String): Boolean {

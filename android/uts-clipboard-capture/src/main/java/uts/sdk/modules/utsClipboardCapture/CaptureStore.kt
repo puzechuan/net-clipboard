@@ -59,6 +59,8 @@ object CaptureStore {
 			}
 			editor.apply()
 		}
+		// 控制中心同步按钮：仅在登录（有 token 与服务器）后启用，退出登录即禁用
+		SyncTileManager.setLoggedIn(ctx, server.isNotEmpty() && token.isNotEmpty())
 	}
 
 	fun getSyncConfig(ctx: Context): SyncConfig {
@@ -105,6 +107,13 @@ object CaptureStore {
 	// 用户显式发起（系统分享面板「同步到 ZETAI 剪切板」）：不受后台监听开关与回环标记限制
 	fun enqueueExplicit(ctx: Context, text: String) {
 		if (text.isEmpty()) return
+		appendPending(ctx, text)
+	}
+
+	// 控制中心同步按钮：上传当前剪贴板，同样不受后台监听开关限制，但跳过刚由本 App 写回的内容
+	fun enqueueManual(ctx: Context, text: String) {
+		if (text.isEmpty()) return
+		if (isLocalWrite(ctx, text)) return
 		appendPending(ctx, text)
 	}
 

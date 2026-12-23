@@ -30,6 +30,7 @@ typealias IsKeepAliveRunning = () -> Boolean
 typealias RequestNotificationPermission = () -> Unit
 typealias SetRemoteWrite = (enabled: Boolean) -> Unit
 typealias FlushRemoteWrite = () -> Boolean
+typealias RequestAddSyncTile = () -> Boolean
 val SERVICE_SUFFIX = "uts.sdk.modules.utsClipboardCapture.ClipboardCaptureService"
 val configure: Configure = fun(enabled: Boolean): Unit {
     val ctx = UTSAndroid.getAppContext()
@@ -150,6 +151,13 @@ val flushRemoteWrite: FlushRemoteWrite = fun(): Boolean {
         return false
     }
     return RemoteClipboardSyncer.flushPending(ctx)
+}
+val requestAddSyncTile: RequestAddSyncTile = fun(): Boolean {
+    val ctx = UTSAndroid.getAppContext()
+    if (ctx == null) {
+        return false
+    }
+    return SyncTileManager.requestAddTile(ctx)
 }
 open class UniUTSMethodRegister {
     companion object {
@@ -290,6 +298,15 @@ open class UniUTSMethodRegister {
                                     return flushRemoteWrite()
                                 else -> 
                                     throw UTSError("flushRemoteWrite parameters length error, got " + params.size + " parameters")
+                            }
+                        }
+                    15 -> 
+                        {
+                            when (params.size) {
+                                0 -> 
+                                    return requestAddSyncTile()
+                                else -> 
+                                    throw UTSError("requestAddSyncTile parameters length error, got " + params.size + " parameters")
                             }
                         }
                     else -> 

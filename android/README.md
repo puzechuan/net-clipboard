@@ -37,7 +37,7 @@ android/
 ├── uts-clipboard-capture/            # 本项目 UTS 插件对应的 Android Library 模块
 │   ├── build.gradle
 │   └── src/main/
-│       ├── AndroidManifest.xml       # 选中文本菜单 + 系统分享 + 无障碍服务
+│       ├── AndroidManifest.xml       # 选中文本菜单 + 系统分享 + 控制中心磁贴 + 无障碍服务
 │       ├── res/                      # 插件字符串与无障碍配置
 │       └── java/uts/sdk/modules/utsClipboardCapture/
 │           ├── BackgroundUploader.kt
@@ -51,6 +51,9 @@ android/
 │           ├── RemoteCopyActivity.kt
 │           ├── SessionHeartbeat.kt
 │           ├── ShareSyncActivity.kt
+│           ├── SyncNowActivity.kt
+│           ├── SyncTileManager.kt
+│           ├── SyncTileService.kt
 │           └── index.kt              # UTS 编译生成的桥接/注册代码（每次改 index.uts 后需更新）
 ├── plugins/                          # 原生 SDK 的 gradle 插件 jar
 ├── build.gradle / settings.gradle / gradle.properties
@@ -118,6 +121,13 @@ APK 输出在 `app/build/outputs/apk/release/`。
 - 点击后取 `EXTRA_TEXT`（缺失时回退 `ClipData` 文本），去掉首尾空白后调用 `CaptureStore.enqueueExplicit()` 入队，再由 `BackgroundUploader.submitAndReport()` 在原生层直传 `/api/clipboard`，并按实际结果提示「已同步到 ZETAI」或「同步失败，打开 ZETAI 后将自动重试」。
 - 这是用户显式操作，不受「后台监听」开关限制；但依赖已保存的同步配置（登录后的服务地址 / token / 设备名），未登录时会提示并打开 App。上传失败的文本保留在 `pending` 队列，回到 App 后由 `flushPendingUploads()` 兜底重试。
 
+## 控制中心同步按钮（系统快捷设置磁贴）
+
+- 新增 `SyncTileService`（`QS_TILE`，`BIND_QUICK_SETTINGS_TILE`，`android:enabled="false"`）与 `SyncTileManager`：**仅在登录后可用**——`CaptureStore.setSyncConfig()` 写入配置时按 token/server 是否为空动态启用/禁用组件；未登录时系统控制中心的「编辑/添加磁贴」列表里不会出现它，退出登录（token 清空）后组件被禁用并自动从控制中心移除。
+- 「同步设置」页新增「控制中心同步」卡片：未登录显示「登录后可添加」并拦截点击；登录后点「添加到控制中心」调用 `SyncTileManager.requestAddTile()`（Android 13+ 通过 `StatusBarManager.requestAddTileService()` 弹系统确认框，结果 Toast 提示；Android 12 及以下返回 `false`，由页面提示在控制中心编辑中添加）。
+- 点按磁贴：`SyncTileService.onClick()` 拉起透明的 `SyncNowActivity`（锁屏时先 `unlockAndRun`），在前台读取当前系统剪贴板（去回环后 `CaptureStore.enqueueManual`）、调用 `BackgroundUploader.flushSync()` 上传队列、`RemoteClipboardSyncer.syncNow()` 立即拉取其他设备最新记录并写入本机剪贴板（前台可写），完成后 Toast「已同步 / 同步失败」并自动关闭。
+- UTS 新增导出 `requestAddSyncTile()`（`methodId=15`），对应 `interface.uts` / `index.uts` / `index.kt` 与 `common/api.js` 封装均已同步。
+
 ## 后台保活（常驻通知 + 电池优化白名单）
 
 - 插件清单 `uts-clipboard-capture/src/main/AndroidManifest.xml` 已声明：
@@ -125,7 +135,7 @@ APK 输出在 `app/build/outputs/apk/release/`。
   - `POST_NOTIFICATIONS`（Android 13+ 展示常驻通知的运行时权限）
   - `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`（申请「忽略电池优化」）
 - 原生入口：`KeepAliveService`（前台通知，点按回到应用）、`KeepAlivePermissionActivity`（透明页请求通知权限）、`KeepAliveManager`（开关服务、查询与跳转电池优化设置）。
-- JS 侧在「设置 → 后台保活」提供两项：
+- JS 侧在「同步设置 → 后台保活」提供两项：
   - **常驻前台通知**：登录且未手动关闭保活，并在「已开启无障碍后台监听且系统已授权」或「已开启跨设备自动写入」之一成立时，由 `syncNativeConfig()` 自动启动/停止；开启时请求通知权限。
   - **忽略电池优化**：优先弹系统「允许应用始终在后台运行」确认框，不支持时退回电池优化列表；页面每 500ms 轮询直到状态生效。
 - 注意：前台通知只能提升进程存活率、减少被 OEM 清理；**不能**绕过 Android 10+ 的后台剪贴板限制。从最近任务划掉 App 或强行停止后，前台服务会停止，系统也会自动关闭无障碍服务。
@@ -139,7 +149,7 @@ APK 输出在 `app/build/outputs/apk/release/`。
 
 ## 跨设备自动写入（其他设备 → 本机剪贴板）
 
-- 开关：设置 →「跨设备同步 → 自动写入本机剪贴板」（默认开启，本地设置项 `remoteWrite`），开启时同步用 `setRemoteWrite` 下发到原生，切换账号/退出登录会重置游标。
+- 开关：同步设置 →「跨设备同步 → 自动写入本机剪贴板」（默认开启，本地设置项 `remoteWrite`），开启时同步用 `setRemoteWrite` 下发到原生，切换账号/退出登录会重置游标。
 - 原生：`KeepAliveService` 每 4 秒调用 `RemoteClipboardSyncer.poll()`，GET `/api/clipboard/history?limit=50`，对比本机设备名与游标 `remote_last_id`，只取「其他设备」的新记录中最新一条；首次开启/换账号只建立基线不写入；本机自己上传的记录只推进游标，避免回环。写剪贴板前调用 `CaptureStore.markLocalWrite`，打断无障碍采集回环。
 - **系统限制（重要）**：Android 10+ 限制后台读剪贴板；部分 ROM（实测 realme RMX3800 / ColorOS Android 16）还把 `WRITE_CLIPBOARD` 的 AppOps 设为 `foreground`，后台 `setPrimaryClip` 会被静默拒绝（`clipboardAccessAllowed: op=30 result=false`，不抛异常），无障碍服务与前台服务均不豁免。
   - App 在前台：`RemoteClipboardSyncer.writeNow()` 直接写入并校验；
@@ -154,8 +164,9 @@ APK 输出在 `app/build/outputs/apk/release/`。
 3. 系统设置 → 无障碍 中出现「ZETAI 剪贴板监听」，开启后后台复制文本可被采集。
 4. 任意 App 选中文字 → 系统菜单出现「同步到 ZETAI」，点击后回到 App 可上传（`PROCESS_TEXT` 生效）。
 5. 任意 App 点分享 → 分享面板出现「同步到 ZETAI 剪切板」，点击后提示「已同步到 ZETAI」，其他设备的剪贴板历史出现该文本（`ACTION_SEND` 生效）；未登录时点击会提示并打开 App。
-6. 设置 → 后台保活：「常驻前台通知」运行中时通知栏出现「ZETAI 剪切板同步中」；「忽略电池优化」显示「已允许后台运行」。
-7. 设置 → 跨设备同步：另一设备/curl 推送新记录，App 在前台时本机剪贴板自动更新；App 在后台时收到通知，点按通知或回到 App 后本机剪贴板更新（可用 App「同步」页的当前剪贴板内容或输入框粘贴验证）；关闭开关后不再写入。
+6. 同步设置 → 后台保活：「常驻前台通知」运行中时通知栏出现「ZETAI 剪切板同步中」；「忽略电池优化」显示「已允许后台运行」。
+7. 控制中心同步按钮：未登录时系统控制中心编辑列表无「ZETAI 同步」；登录后在「同步设置」页点「添加到控制中心」出现系统确认框，确认后控制中心出现磁贴；点按磁贴依次上传当前剪贴板并拉取其他设备最新记录，Toast 提示「已同步」；退出登录后磁贴自动从控制中心移除。
+8. 同步设置 → 跨设备同步：另一设备/curl 推送新记录，App 在前台时本机剪贴板自动更新；App 在后台时收到通知，点按通知或回到 App 后本机剪贴板更新（可用 App「同步」页的当前剪贴板内容或输入框粘贴验证）；关闭开关后不再写入。
 8. 登录状态心跳：启动 App / 常驻服务运行时 logcat 可见 `ZetaiHeartbeat: heartbeat ok`，服务端设备列表的 `last_login_at` / `last_active_at` 更新为上报时刻，`expires_at` 顺延 7 天；`shared_prefs/zetai_capture.xml` 中 `session_heartbeat_at` 记录上报时间。
 
 ## 常见问题

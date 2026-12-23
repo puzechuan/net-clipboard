@@ -54,6 +54,28 @@
 			android:noHistory="true"
 			android:launchMode="singleTop" />
 
+		<!-- 控制中心同步按钮的透明落地页：在前台读/写剪贴板并完成立即同步 -->
+		<activity
+			android:name="uts.sdk.modules.utsClipboardCapture.SyncNowActivity"
+			android:exported="false"
+			android:theme="@android:style/Theme.Translucent.NoTitleBar"
+			android:excludeFromRecents="true"
+			android:noHistory="true"
+			android:launchMode="singleTop" />
+
+		<!-- 控制中心（快捷设置）同步按钮：默认禁用，登录后由 SyncTileManager 启用 -->
+		<service
+			android:name="uts.sdk.modules.utsClipboardCapture.SyncTileService"
+			android:exported="true"
+			android:enabled="false"
+			android:icon="@drawable/ic_zetai_notify"
+			android:label="@string/zetai_tile_label"
+			android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+			<intent-filter>
+				<action android:name="android.service.quicksettings.action.QS_TILE" />
+			</intent-filter>
+		</service>
+
 		<!-- 常驻前台服务：提升进程优先级，降低后台被清理导致同步中断的概率 -->
 		<service
 			android:name="uts.sdk.modules.utsClipboardCapture.KeepAliveService"

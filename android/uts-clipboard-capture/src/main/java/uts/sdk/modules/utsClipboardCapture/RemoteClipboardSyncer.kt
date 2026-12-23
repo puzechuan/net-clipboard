@@ -61,13 +61,28 @@ object RemoteClipboardSyncer {
 		}
 	}
 
-	private fun pollOnce(ctx: Context) {
+	// 控制中心同步按钮：立即拉取一次远端内容（在调用方线程执行，前台调用可正常写入剪贴板）
+	fun syncNow(ctx: Context): Boolean {
+		val app = ctx.applicationContext
+		if (!CaptureStore.isRemoteWriteEnabled(app)) return true
+		if (!inFlight.compareAndSet(false, true)) return true
+		return try {
+			pollOnce(app)
+		} catch (e: Exception) {
+			Log.w(TAG, "syncNow failed: " + e.message)
+			false
+		} finally {
+			inFlight.set(false)
+		}
+	}
+
+	private fun pollOnce(ctx: Context): Boolean {
 		// 先处理之前因后台限制而暂存的远程内容（App 若在前台则可直接写入）
 		flushPending(ctx)
 
 		val cfg = CaptureStore.getSyncConfig(ctx)
-		if (cfg.server.isEmpty() || cfg.token.isEmpty() || cfg.device.isEmpty()) return
-		val items = fetchLatest(ctx, cfg) ?: return
+		if (cfg.server.isEmpty() || cfg.token.isEmpty() || cfg.device.isEmpty()) return false
+		val items = fetchLatest(ctx, cfg) ?: return false
 
 		var maxId = 0L
 		for (i in 0 until items.length()) {
@@ -79,11 +94,11 @@ object RemoteClipboardSyncer {
 		if (CaptureStore.needsRemoteBaseline(ctx)) {
 			CaptureStore.finishRemoteBaseline(ctx, maxId)
 			Log.i(TAG, "baseline lastId=" + maxId)
-			return
+			return true
 		}
 
 		val lastId = CaptureStore.getRemoteLastId(ctx)
-		if (maxId <= lastId) return
+		if (maxId <= lastId) return true
 
 		// 只挑「游标之后 + 不是本机设备」的记录里最新的一条写入；
 		// 本机自己上传的记录只推进游标，不做回写，避免回环。
@@ -104,10 +119,11 @@ object RemoteClipboardSyncer {
 		}
 
 		CaptureStore.setRemoteLastId(ctx, maxId)
-		if (remoteText == null) return
+		if (remoteText == null) return true
 
 		Log.i(TAG, "remote clip received id=" + remoteId + " len=" + remoteText.length)
 		deliver(ctx, remoteText)
+		return true
 	}
 
 	private fun deliver(ctx: Context, text: String) {

@@ -20,4 +20,16 @@
 	<string name="zetai_remote_action">写入本机</string>
 	<string name="zetai_remote_copied">已写入剪贴板，可直接粘贴</string>
 	<string name="zetai_remote_copy_failed">写入剪贴板失败，请打开 ZETAI 重试</string>
+	<string name="zetai_tile_label">ZETAI 同步</string>
+	<string name="zetai_tile_subtitle">点击同步剪贴板</string>
+	<string name="zetai_tile_need_login">请先打开 ZETAI 并登录</string>
+	<string name="zetai_tile_syncing">正在同步…</string>
+	<string name="zetai_tile_done">已同步</string>
+	<string name="zetai_tile_failed">同步失败，请检查网络后重试</string>
+	<string name="zetai_tile_add_done">已添加到控制中心</string>
+	<string name="zetai_tile_add_already">已在控制中心中</string>
+	<string name="zetai_tile_add_cancelled">未添加到控制中心</string>
+	<string name="zetai_tile_add_failed">添加失败，请在控制中心编辑中添加</string>
+	<string name="zetai_tile_add_need_foreground">请回到 ZETAI 后再试</string>
+	<string name="zetai_tile_add_need_login">请先登录后再添加</string>
 </resources>

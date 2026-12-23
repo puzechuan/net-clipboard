@@ -109,6 +109,16 @@ export function requestNotificationPermission() {
 	// #endif
 }
 
+// 控制中心（快捷设置）同步按钮：仅登录后可添加；Android 13+ 弹系统确认框，结果由原生 Toast 提示
+export function requestAddSyncTile() {
+	// #ifdef APP-ANDROID
+	try { return !!ClipboardCapture.requestAddSyncTile(); } catch (e) { return false; }
+	// #endif
+	// #ifndef APP-ANDROID
+	return false;
+	// #endif
+}
+
 // 取走原生侧待上传队列（选中文本菜单 / 无障碍服务捕获的内容）
 export function drainPending() {
 	// #ifdef APP-ANDROID

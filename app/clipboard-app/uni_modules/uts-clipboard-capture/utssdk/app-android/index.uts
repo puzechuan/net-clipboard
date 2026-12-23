@@ -19,7 +19,8 @@ import {
 	IsKeepAliveRunning,
 	RequestNotificationPermission,
 	SetRemoteWrite,
-	FlushRemoteWrite
+	FlushRemoteWrite,
+	RequestAddSyncTile
 } from "../interface.uts"
 
 const SERVICE_SUFFIX = "uts.sdk.modules.utsClipboardCapture.ClipboardCaptureService"
@@ -130,4 +131,11 @@ export const flushRemoteWrite: FlushRemoteWrite = function (): boolean {
 	const ctx = UTSAndroid.getAppContext()
 	if (ctx == null) return false
 	return RemoteClipboardSyncer.flushPending(ctx)
+}
+
+// 控制中心同步按钮：仅登录后可用；Android 13+ 弹系统「添加到快捷设置」确认框
+export const requestAddSyncTile: RequestAddSyncTile = function (): boolean {
+	const ctx = UTSAndroid.getAppContext()
+	if (ctx == null) return false
+	return SyncTileManager.requestAddTile(ctx)
 }

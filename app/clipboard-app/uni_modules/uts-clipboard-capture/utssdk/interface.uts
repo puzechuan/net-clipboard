@@ -15,3 +15,4 @@ export type IsKeepAliveRunning = () => boolean
 export type RequestNotificationPermission = () => void
 export type SetRemoteWrite = (enabled: boolean) => void
 export type FlushRemoteWrite = () => boolean
+export type RequestAddSyncTile = () => boolean
