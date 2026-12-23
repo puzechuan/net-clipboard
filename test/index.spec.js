@@ -1,6 +1,13 @@
-import { SELF, env } from "cloudflare:test";
+import {
+	SELF,
+	env,
+	createExecutionContext,
+	createScheduledController,
+	waitOnExecutionContext,
+} from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { hashSecret } from "../src/crypto.js";
+import worker from "../src/index.js";
 
 const TEST_CODE = "246810";
 const TEST_INIT_KEY = "test-init-key";
@@ -1188,5 +1195,87 @@ describe("控制台", () => {
 		expect(
 			(await SELF.fetch("http://example.com/api/me", { headers: { authorization: `Bearer ${token}` } })).status,
 		).toBe(401);
+	});
+});
+
+describe("定时清理", () => {
+	it("每周定时任务清理 7 天前的剪贴板记录、过期会话与验证码", async () => {
+		const { cookie, body: userBody } = await register("cleanup-user");
+		const { cookie: otherCookie } = await register("cleanup-other");
+		const userId = userBody.user.id;
+
+		const oldPush = await push(cookie, "eight days ago");
+		const recentPush = await push(cookie, "six days ago");
+		const otherOldPush = await push(otherCookie, "other eight days ago");
+		expect(oldPush.response.status).toBe(201);
+		expect(recentPush.response.status).toBe(201);
+		expect(otherOldPush.response.status).toBe(201);
+
+		const scheduledTime = Date.now();
+		const dayMs = 24 * 60 * 60 * 1000;
+		const nowSec = Math.floor(scheduledTime / 1000);
+		const setCreatedAt = async (id, iso) => {
+			await env.DB.prepare("UPDATE clipboard SET created_at = ? WHERE id = ?").bind(iso, id).run();
+		};
+		await setCreatedAt(oldPush.body.item.id, new Date(scheduledTime - 8 * dayMs).toISOString());
+		await setCreatedAt(recentPush.body.item.id, new Date(scheduledTime - 6 * dayMs).toISOString());
+		await setCreatedAt(otherOldPush.body.item.id, new Date(scheduledTime - 8 * dayMs).toISOString());
+
+		// 过期与未过期的会话、验证码各造一条
+		const insertSession = (hash, expiresAt) =>
+			env.DB.prepare(
+				"INSERT INTO sessions (token_hash, user_id, expires_at, created_at, client, device, user_agent, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+			)
+				.bind(hash, userId, expiresAt, nowSec, "web", null, "", "")
+				.run();
+		await insertSession("expired-session-hash", nowSec - 10);
+		await insertSession("valid-session-hash", nowSec + 3600);
+
+		const expiredEmail = "cleanup-code-expired@example.com";
+		const validEmail = "cleanup-code-valid@example.com";
+		await issueCode(expiredEmail, "register", TEST_CODE, nowSec - 10);
+		await issueCode(validEmail, "register", TEST_CODE, nowSec + 600);
+
+		const controller = createScheduledController({ scheduledTime, cron: "0 18 * * SUN" });
+		const ctx = createExecutionContext();
+		await worker.scheduled(controller, env, ctx);
+		await waitOnExecutionContext(ctx);
+
+		// 8 天前的记录被清理，6 天前的保留；清理覆盖所有用户
+		const mine = await (
+			await SELF.fetch("http://example.com/api/clipboard/history", { headers: { cookie } })
+		).json();
+		expect(mine.items.map((i) => i.content)).toEqual(["six days ago"]);
+		const theirs = await (
+			await SELF.fetch("http://example.com/api/clipboard/history", { headers: { cookie: otherCookie } })
+		).json();
+		expect(theirs.items).toEqual([]);
+
+		const expiredSession = await env.DB.prepare("SELECT token_hash FROM sessions WHERE token_hash = ?")
+			.bind("expired-session-hash")
+			.first();
+		expect(expiredSession).toBeNull();
+		const validSession = await env.DB.prepare("SELECT token_hash FROM sessions WHERE token_hash = ?")
+			.bind("valid-session-hash")
+			.first();
+		expect(validSession).not.toBeNull();
+
+		const expiredCodeCount = await env.DB.prepare("SELECT COUNT(*) AS count FROM email_codes WHERE email = ?")
+			.bind(expiredEmail)
+			.first();
+		expect(Number(expiredCodeCount.count)).toBe(0);
+		const validCodeCount = await env.DB.prepare("SELECT COUNT(*) AS count FROM email_codes WHERE email = ?")
+			.bind(validEmail)
+			.first();
+		expect(Number(validCodeCount.count)).toBe(1);
+
+		// 再跑一次仍正常，且不再误删有效数据
+		const secondCtx = createExecutionContext();
+		await worker.scheduled(createScheduledController({ scheduledTime, cron: "0 18 * * SUN" }), env, secondCtx);
+		await waitOnExecutionContext(secondCtx);
+		const stillValidSession = await env.DB.prepare("SELECT token_hash FROM sessions WHERE token_hash = ?")
+			.bind("valid-session-hash")
+			.first();
+		expect(stillValidSession).not.toBeNull();
 	});
 });
