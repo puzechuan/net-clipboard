@@ -28,6 +28,20 @@ export function openAccessibilitySettings() {
 	// #endif
 }
 
+// 把服务地址、会话 token、设备名与长度上限同步给原生侧，供无障碍服务在后台直接上传
+export function setSyncConfig(server, token, device, maxLength) {
+	// #ifdef APP-ANDROID
+	try {
+		ClipboardCapture.setSyncConfig(
+			String(server || ""),
+			String(token || ""),
+			String(device || ""),
+			String(maxLength || "")
+		);
+	} catch (e) {}
+	// #endif
+}
+
 export function markLocalWrite(text) {
 	// #ifdef APP-ANDROID
 	try { ClipboardCapture.markLocalWrite(text || ""); } catch (e) {}

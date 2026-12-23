@@ -10,7 +10,8 @@ import {
 	RequeuePending,
 	MarkLocalWrite,
 	IsAccessibilityEnabled,
-	OpenAccessibilitySettings
+	OpenAccessibilitySettings,
+	SetSyncConfig
 } from "../interface.uts"
 
 const SERVICE_SUFFIX = "uts.sdk.modules.utsClipboardCapture.ClipboardCaptureService"
@@ -61,4 +62,12 @@ export const openAccessibilitySettings: OpenAccessibilitySettings = function ():
 	const intent = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
 	intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 	ctx.startActivity(intent)
+}
+
+// 把服务地址、会话 token、设备名与长度上限同步给原生侧，
+// 无障碍服务捕获到文本后由原生在后台直接 HTTP 上传（Android 10+ 无法后台读剪贴板）。
+export const setSyncConfig: SetSyncConfig = function (server: string, token: string, device: string, maxLength: string): void {
+	const ctx = UTSAndroid.getAppContext()
+	if (ctx == null) return
+	CaptureStore.setSyncConfig(ctx, server, token, device, maxLength)
 }

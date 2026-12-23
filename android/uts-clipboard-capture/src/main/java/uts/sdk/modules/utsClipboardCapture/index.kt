@@ -21,6 +21,7 @@ typealias RequeuePending = (text: String) -> Unit
 typealias MarkLocalWrite = (text: String) -> Unit
 typealias IsAccessibilityEnabled = () -> Boolean
 typealias OpenAccessibilitySettings = () -> Unit
+typealias SetSyncConfig = (server: String, token: String, device: String, maxLength: String) -> Unit
 val SERVICE_SUFFIX = "uts.sdk.modules.utsClipboardCapture.ClipboardCaptureService"
 val configure: Configure = fun(enabled: Boolean): Unit {
     val ctx = UTSAndroid.getAppContext()
@@ -76,6 +77,13 @@ val openAccessibilitySettings: OpenAccessibilitySettings = fun(): Unit {
     val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     ctx.startActivity(intent)
+}
+val setSyncConfig: SetSyncConfig = fun(server: String, token: String, device: String, maxLength: String): Unit {
+    val ctx = UTSAndroid.getAppContext()
+    if (ctx == null) {
+        return
+    }
+    CaptureStore.setSyncConfig(ctx, server, token, device, maxLength)
 }
 open class UniUTSMethodRegister {
     companion object {
@@ -135,6 +143,15 @@ open class UniUTSMethodRegister {
                                     return openAccessibilitySettings()
                                 else -> 
                                     throw UTSError("openAccessibilitySettings parameters length error, got " + params.size + " parameters")
+                            }
+                        }
+                    6 -> 
+                        {
+                            when (params.size) {
+                                4 -> 
+                                    return setSyncConfig(params[0] as String, params[1] as String, params[2] as String, params[3] as String)
+                                else -> 
+                                    throw UTSError("setSyncConfig parameters length error, got " + params.size + " parameters")
                             }
                         }
                     else -> 

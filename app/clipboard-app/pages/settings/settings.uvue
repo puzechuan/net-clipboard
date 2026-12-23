@@ -182,6 +182,8 @@
 	async function doLogout() {
 		await logout();
 		clearSession();
+		// 清空原生侧保存的 token，避免退出登录后后台仍用旧凭据上传
+		syncNativeConfig();
 		loggedIn.value = false;
 		username.value = "";
 		email.value = "";

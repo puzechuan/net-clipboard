@@ -13,6 +13,7 @@ import {
 	getConfig,
 	isAccessibilityEnabled,
 	openAccessibilitySettings,
+	setSyncConfig,
 	updateSettings,
 } from "./api.js";
 
@@ -120,11 +121,27 @@ export async function flushPendingUploads() {
 	}
 }
 
-// 把设置里的后台采集开关同步给原生插件，并刷新服务端长度上限
+// 把设置里的后台采集开关同步给原生插件，并刷新服务端长度上限；
+// 同时把登录凭据同步给原生，让无障碍服务捕获后可在后台直接上传（Android 10+ 无法后台读剪贴板）。
 export function syncNativeConfig() {
-	configureCapture(getSettings().backgroundCapture === true);
+	const settings = getSettings();
+	configureCapture(settings.backgroundCapture === true);
+	const fallbackMax = Number(getState().maxContentLength) > 0
+		? Number(getState().maxContentLength)
+		: DEFAULT_MAX_LENGTH;
+	setSyncConfig(settings.server, settings.token, settings.device, String(fallbackMax));
 	getConfig().then((res) => {
-		if (res.ok && res.data) setMaxContentLength(res.data.max_content_length);
+		if (res.ok && res.data) {
+			const limit = Number(res.data.max_content_length);
+			setMaxContentLength(res.data.max_content_length);
+			const latest = getSettings();
+			setSyncConfig(
+				latest.server,
+				latest.token,
+				latest.device,
+				String(limit > 0 ? limit : fallbackMax)
+			);
+		}
 	}).catch(() => {});
 }
 

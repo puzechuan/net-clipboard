@@ -1,6 +1,8 @@
 plugins {
     id 'com.android.application'
     id 'org.jetbrains.kotlin.android'
+    // 必须在主模块应用：生成并挂载 StaticUTSAutoRegister，否则内置 UTS 模块运行时全部报「模块不存在」
+    id 'io.dcloud.uts.auto-register'
 }
 
 android {

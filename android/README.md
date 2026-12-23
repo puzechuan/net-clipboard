@@ -59,7 +59,7 @@ android/
 
 - 把 SDK `plugins/` 下的 `uts-kotlin-compiler-plugin-*.jar`、`uts-kotlin-gradle-plugin-*.jar`、`auto-register-gradle-plugin-*.jar` 拷到 `android/plugins/`。
 - 把 SDK 中 25 个蒸汽模式基础库 aar 拷到 `android/uniappx/libs/`（清单见 `uniappx/libs/README.md`；**不要**放 `debug-server-release.aar`、`v8-inspector-release.aar`）。
-- 把内置模块 aar 拷到 `android/app/libs/`：`uni-network-release.aar`、`uni-clipboard-release.aar`、`uni-form-release.aar`（清单见 `app/libs/README.md`）。
+- 把内置模块 aar 拷到 `android/app/libs/`：`uni-network-release.aar`、`uni-clipboard-release.aar`、`uni-form-release.aar`、`uni-modal-release.aar`、`uni-getNetworkType-release.aar`（清单与说明见 `app/libs/README.md`）。这些 aar 在完整 SDK 的 `SDK/libs/` 下，不在 25 个基础库清单里：**漏了 `uni-form` 会导致 `<input>` / `<textarea>` 输入框不渲染；漏了 `uni-modal` 会导致 `uni.showModal` 报「uni-modal 模块不存在」，所有确认弹窗点击无反应**。
 
 ### 3. 导出本地打包 App 资源并拷入工程
 

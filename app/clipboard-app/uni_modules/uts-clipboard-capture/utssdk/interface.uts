@@ -6,3 +6,4 @@ export type RequeuePending = (text: string) => void
 export type MarkLocalWrite = (text: string) => void
 export type IsAccessibilityEnabled = () => boolean
 export type OpenAccessibilitySettings = () => void
+export type SetSyncConfig = (server: string, token: string, device: string, maxLength: string) => void

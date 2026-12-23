@@ -63,6 +63,7 @@
 		login,
 		probeServer,
 	} from "../../common/api.js";
+	import { syncNativeConfig } from "../../common/capture.js";
 
 	const submitting = ref(false);
 	const serverOnline = ref(false);
@@ -113,6 +114,8 @@
 
 		if (res.ok && res.data) {
 			updateSettings({ token: res.data.token || "", username: username });
+			// 登录成功后立即把凭据同步给原生后台服务
+			syncNativeConfig();
 			uni.showToast({ title: "登录成功", icon: "success" });
 			uni.switchTab({ url: "/pages/index/index" });
 		} else {
