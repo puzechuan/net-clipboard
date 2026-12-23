@@ -22,6 +22,14 @@ typealias MarkLocalWrite = (text: String) -> Unit
 typealias IsAccessibilityEnabled = () -> Boolean
 typealias OpenAccessibilitySettings = () -> Unit
 typealias SetSyncConfig = (server: String, token: String, device: String, maxLength: String) -> Unit
+typealias IsIgnoringBatteryOptimizations = () -> Boolean
+typealias RequestIgnoreBatteryOptimization = () -> Unit
+typealias StartKeepAlive = () -> Unit
+typealias StopKeepAlive = () -> Unit
+typealias IsKeepAliveRunning = () -> Boolean
+typealias RequestNotificationPermission = () -> Unit
+typealias SetRemoteWrite = (enabled: Boolean) -> Unit
+typealias FlushRemoteWrite = () -> Boolean
 val SERVICE_SUFFIX = "uts.sdk.modules.utsClipboardCapture.ClipboardCaptureService"
 val configure: Configure = fun(enabled: Boolean): Unit {
     val ctx = UTSAndroid.getAppContext()
@@ -84,6 +92,64 @@ val setSyncConfig: SetSyncConfig = fun(server: String, token: String, device: St
         return
     }
     CaptureStore.setSyncConfig(ctx, server, token, device, maxLength)
+    if (token.length === 0) {
+        RemoteClipboardSyncer.clearPending(ctx)
+    }
+}
+val startKeepAlive: StartKeepAlive = fun(): Unit {
+    val ctx = UTSAndroid.getAppContext()
+    if (ctx == null) {
+        return
+    }
+    KeepAliveManager.start(ctx)
+}
+val stopKeepAlive: StopKeepAlive = fun(): Unit {
+    val ctx = UTSAndroid.getAppContext()
+    if (ctx == null) {
+        return
+    }
+    KeepAliveManager.stop(ctx)
+}
+val isKeepAliveRunning: IsKeepAliveRunning = fun(): Boolean {
+    return KeepAliveManager.isRunning()
+}
+val isIgnoringBatteryOptimizations: IsIgnoringBatteryOptimizations = fun(): Boolean {
+    val ctx = UTSAndroid.getAppContext()
+    if (ctx == null) {
+        return true
+    }
+    return KeepAliveManager.isIgnoringBatteryOptimizations(ctx)
+}
+val requestIgnoreBatteryOptimization: RequestIgnoreBatteryOptimization = fun(): Unit {
+    val ctx = UTSAndroid.getAppContext()
+    if (ctx == null) {
+        return
+    }
+    KeepAliveManager.requestIgnoreBatteryOptimization(ctx)
+}
+val requestNotificationPermission: RequestNotificationPermission = fun(): Unit {
+    val ctx = UTSAndroid.getAppContext()
+    if (ctx == null) {
+        return
+    }
+    KeepAliveManager.requestNotificationPermission(ctx)
+}
+val setRemoteWrite: SetRemoteWrite = fun(enabled: Boolean): Unit {
+    val ctx = UTSAndroid.getAppContext()
+    if (ctx == null) {
+        return
+    }
+    CaptureStore.setRemoteWrite(ctx, enabled)
+    if (!enabled) {
+        RemoteClipboardSyncer.clearPending(ctx)
+    }
+}
+val flushRemoteWrite: FlushRemoteWrite = fun(): Boolean {
+    val ctx = UTSAndroid.getAppContext()
+    if (ctx == null) {
+        return false
+    }
+    return RemoteClipboardSyncer.flushPending(ctx)
 }
 open class UniUTSMethodRegister {
     companion object {
@@ -152,6 +218,78 @@ open class UniUTSMethodRegister {
                                     return setSyncConfig(params[0] as String, params[1] as String, params[2] as String, params[3] as String)
                                 else -> 
                                     throw UTSError("setSyncConfig parameters length error, got " + params.size + " parameters")
+                            }
+                        }
+                    7 -> 
+                        {
+                            when (params.size) {
+                                0 -> 
+                                    return startKeepAlive()
+                                else -> 
+                                    throw UTSError("startKeepAlive parameters length error, got " + params.size + " parameters")
+                            }
+                        }
+                    8 -> 
+                        {
+                            when (params.size) {
+                                0 -> 
+                                    return stopKeepAlive()
+                                else -> 
+                                    throw UTSError("stopKeepAlive parameters length error, got " + params.size + " parameters")
+                            }
+                        }
+                    9 -> 
+                        {
+                            when (params.size) {
+                                0 -> 
+                                    return isKeepAliveRunning()
+                                else -> 
+                                    throw UTSError("isKeepAliveRunning parameters length error, got " + params.size + " parameters")
+                            }
+                        }
+                    10 -> 
+                        {
+                            when (params.size) {
+                                0 -> 
+                                    return isIgnoringBatteryOptimizations()
+                                else -> 
+                                    throw UTSError("isIgnoringBatteryOptimizations parameters length error, got " + params.size + " parameters")
+                            }
+                        }
+                    11 -> 
+                        {
+                            when (params.size) {
+                                0 -> 
+                                    return requestIgnoreBatteryOptimization()
+                                else -> 
+                                    throw UTSError("requestIgnoreBatteryOptimization parameters length error, got " + params.size + " parameters")
+                            }
+                        }
+                    12 -> 
+                        {
+                            when (params.size) {
+                                0 -> 
+                                    return requestNotificationPermission()
+                                else -> 
+                                    throw UTSError("requestNotificationPermission parameters length error, got " + params.size + " parameters")
+                            }
+                        }
+                    13 -> 
+                        {
+                            when (params.size) {
+                                1 -> 
+                                    return setRemoteWrite(params[0] as Boolean)
+                                else -> 
+                                    throw UTSError("setRemoteWrite parameters length error, got " + params.size + " parameters")
+                            }
+                        }
+                    14 -> 
+                        {
+                            when (params.size) {
+                                0 -> 
+                                    return flushRemoteWrite()
+                                else -> 
+                                    throw UTSError("flushRemoteWrite parameters length error, got " + params.size + " parameters")
                             }
                         }
                     else -> 

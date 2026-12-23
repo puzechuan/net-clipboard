@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+	<!-- 常驻前台通知（Android 14+ 需声明 specialUse 类型权限） -->
+	<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+	<uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+	<!-- Android 13+ 展示常驻通知需运行时授权 -->
+	<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+	<!-- 申请加入电池优化白名单（系统「允许始终在后台运行」确认框） -->
+	<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
 	<application>
 		<!-- 系统选中文本菜单：复制文字后长按选择，出现「同步到 ZETAI」 -->
 		<activity
@@ -14,6 +22,32 @@
 				<data android:mimeType="text/plain" />
 			</intent-filter>
 		</activity>
+
+		<!-- 透明 Activity：请求 Android 13+ 通知运行时权限 -->
+		<activity
+			android:name="uts.sdk.modules.utsClipboardCapture.KeepAlivePermissionActivity"
+			android:exported="false"
+			android:theme="@android:style/Theme.Translucent.NoTitleBar"
+			android:excludeFromRecents="true" />
+
+		<!-- 通知落地页：后台写剪贴板被系统拦截时，点通知后由它在前台完成写入并立即结束 -->
+		<activity
+			android:name="uts.sdk.modules.utsClipboardCapture.RemoteCopyActivity"
+			android:exported="false"
+			android:theme="@android:style/Theme.Translucent.NoTitleBar"
+			android:excludeFromRecents="true"
+			android:noHistory="true"
+			android:launchMode="singleTop" />
+
+		<!-- 常驻前台服务：提升进程优先级，降低后台被清理导致同步中断的概率 -->
+		<service
+			android:name="uts.sdk.modules.utsClipboardCapture.KeepAliveService"
+			android:exported="false"
+			android:foregroundServiceType="specialUse">
+			<property
+				android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+				android:value="clipboard_sync_keepalive" />
+		</service>
 
 		<!-- 无障碍服务：用户手动开启后，在后台监听剪贴板变化 -->
 		<service

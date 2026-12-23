@@ -48,6 +48,67 @@ export function markLocalWrite(text) {
 	// #endif
 }
 
+// 跨设备自动写入开关：开启后常驻服务把其他设备的新记录写进本机剪贴板
+export function setRemoteWrite(enabled) {
+	// #ifdef APP-ANDROID
+	try { ClipboardCapture.setRemoteWrite(!!enabled); } catch (e) {}
+	// #endif
+}
+
+// 回到前台时立即写入暂存的远程剪贴板内容（后台被系统拦截时用）
+export function flushRemoteWrite() {
+	// #ifdef APP-ANDROID
+	try { return !!ClipboardCapture.flushRemoteWrite(); } catch (e) { return false; }
+	// #endif
+	// #ifndef APP-ANDROID
+	return false;
+	// #endif
+}
+
+// ===== 后台保活：常驻前台通知与电池优化白名单（仅 Android） =====
+
+export function startKeepAlive() {
+	// #ifdef APP-ANDROID
+	try { ClipboardCapture.startKeepAlive(); } catch (e) {}
+	// #endif
+}
+
+export function stopKeepAlive() {
+	// #ifdef APP-ANDROID
+	try { ClipboardCapture.stopKeepAlive(); } catch (e) {}
+	// #endif
+}
+
+export function isKeepAliveRunning() {
+	// #ifdef APP-ANDROID
+	try { return !!ClipboardCapture.isKeepAliveRunning(); } catch (e) { return false; }
+	// #endif
+	// #ifndef APP-ANDROID
+	return false;
+	// #endif
+}
+
+export function isIgnoringBatteryOptimizations() {
+	// #ifdef APP-ANDROID
+	try { return !!ClipboardCapture.isIgnoringBatteryOptimizations(); } catch (e) { return false; }
+	// #endif
+	// #ifndef APP-ANDROID
+	return true;
+	// #endif
+}
+
+export function requestIgnoreBatteryOptimization() {
+	// #ifdef APP-ANDROID
+	try { ClipboardCapture.requestIgnoreBatteryOptimization(); } catch (e) {}
+	// #endif
+}
+
+export function requestNotificationPermission() {
+	// #ifdef APP-ANDROID
+	try { ClipboardCapture.requestNotificationPermission(); } catch (e) {}
+	// #endif
+}
+
 // 取走原生侧待上传队列（选中文本菜单 / 无障碍服务捕获的内容）
 export function drainPending() {
 	// #ifdef APP-ANDROID
@@ -88,7 +149,7 @@ export function getDeviceName() {
 }
 
 function defaultSettings() {
-	return { server: "", device: getDeviceName(), token: "", username: "", autoCapture: true, backgroundCapture: false, backgroundCaptureExplicitOff: false };
+	return { server: "", device: getDeviceName(), token: "", username: "", autoCapture: true, backgroundCapture: false, backgroundCaptureExplicitOff: false, keepAlive: true, remoteWrite: true };
 }
 
 export function getSettings() {
@@ -104,6 +165,8 @@ export function getSettings() {
 				autoCapture: parsed.autoCapture !== false,
 				backgroundCapture: parsed.backgroundCapture === true,
 				backgroundCaptureExplicitOff: parsed.backgroundCaptureExplicitOff === true,
+				keepAlive: parsed.keepAlive !== false,
+				remoteWrite: parsed.remoteWrite !== false,
 			};
 		}
 	} catch (e) {

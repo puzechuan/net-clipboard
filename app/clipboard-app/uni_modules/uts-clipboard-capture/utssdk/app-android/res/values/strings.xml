@@ -3,4 +3,14 @@
 	<string name="zetai_process_text_label">同步到 ZETAI</string>
 	<string name="zetai_accessibility_label">ZETAI 剪贴板监听</string>
 	<string name="zetai_accessibility_desc">开启后，可在后台监听系统剪贴板的复制内容并自动同步到 ZETAI 剪切板。仅用于同步你主动复制的文本。</string>
+	<string name="zetai_keepalive_channel">剪贴板同步保活</string>
+	<string name="zetai_keepalive_channel_desc">保持 ZETAI 剪切板后台运行，避免同步被系统中断</string>
+	<string name="zetai_keepalive_title">ZETAI 剪切板同步中</string>
+	<string name="zetai_keepalive_text">后台监听运行中 · 请勿在最近任务中划掉本应用</string>
+	<string name="zetai_remote_channel">远程剪贴板</string>
+	<string name="zetai_remote_channel_desc">收到其他设备复制的剪贴板内容时提醒，点按即可写入本机剪贴板</string>
+	<string name="zetai_remote_title">收到其他设备的剪贴板内容</string>
+	<string name="zetai_remote_action">写入本机</string>
+	<string name="zetai_remote_copied">已写入剪贴板，可直接粘贴</string>
+	<string name="zetai_remote_copy_failed">写入剪贴板失败，请打开 ZETAI 重试</string>
 </resources>

@@ -15,6 +15,14 @@ import {
 	openAccessibilitySettings,
 	setSyncConfig,
 	updateSettings,
+	startKeepAlive,
+	stopKeepAlive,
+	isKeepAliveRunning,
+	isIgnoringBatteryOptimizations,
+	requestIgnoreBatteryOptimization,
+	requestNotificationPermission,
+	setRemoteWrite,
+	flushRemoteWrite,
 } from "./api.js";
 
 function foregroundCaptureEnabled() {
@@ -130,6 +138,25 @@ export function syncNativeConfig() {
 		? Number(getState().maxContentLength)
 		: DEFAULT_MAX_LENGTH;
 	setSyncConfig(settings.server, settings.token, settings.device, String(fallbackMax));
+	// 跨设备自动写入：把开关同步给常驻服务（开启时由常驻服务拉取其他设备的新记录并写剪贴板）
+	setRemoteWrite(settings.remoteWrite !== false);
+	// 若之前因系统限制（后台禁止写剪贴板）暂存了远程内容，回到前台立即补写
+	flushRemoteWrite();
+	// 常驻前台通知：登录后且未手动关闭保活，并满足以下任一条件时运行：
+	// 1) 已开启无障碍后台监听且系统已授权；2) 开启了跨设备自动写入（不依赖无障碍，仅需前台服务存活）。
+	// 只提升进程存活率，不能绕过 Android 10+ 后台读剪贴板的限制。
+	// #ifdef APP-ANDROID
+	const keepAliveWanted = isLoggedIn() && settings.keepAlive !== false && (
+		(settings.backgroundCapture === true && isAccessibilityEnabled())
+		|| settings.remoteWrite !== false
+	);
+	if (keepAliveWanted) {
+		// 每次都调用：服务已运行时等价于刷新通知（例如刚授予 Android 13+ 通知权限后重新展示）
+		startKeepAlive();
+	} else if (isKeepAliveRunning()) {
+		stopKeepAlive();
+	}
+	// #endif
 	getConfig().then((res) => {
 		if (res.ok && res.data) {
 			const limit = Number(res.data.max_content_length);
@@ -165,6 +192,8 @@ export function requestAccessibilityPermission() {
 	updateSettings({ backgroundCapture: true, backgroundCaptureExplicitOff: false });
 	syncNativeConfig();
 	openAccessibilitySettings();
+	// 后台监听开启后会有常驻通知，顺手请求 Android 13+ 通知权限
+	requestNotificationPermission();
 }
 
 // 弹出无障碍权限请求（用户主动点击入口时调用，不节流）
@@ -204,4 +233,39 @@ export function syncAccessibilityState() {
 		configureCapture(true);
 	}
 	return granted;
+}
+
+// ===== 后台保活状态与引导（仅 Android） =====
+
+export function androidKeepAliveSupported() {
+	// #ifdef APP-ANDROID
+	return true;
+	// #endif
+	// #ifndef APP-ANDROID
+	return false;
+	// #endif
+}
+
+// 是否已加入电池优化白名单（允许后台运行）
+export function batteryOptimizationIgnored() {
+	if (!androidKeepAliveSupported()) return true;
+	return isIgnoringBatteryOptimizations();
+}
+
+// 弹系统「允许始终在后台运行」确认框，失败自动退回电池优化列表
+export function openBatteryOptimizationRequest() {
+	if (!androidKeepAliveSupported()) return;
+	requestIgnoreBatteryOptimization();
+}
+
+// 常驻通知原生是否存在（服务运行中）
+export function keepAliveRunning() {
+	if (!androidKeepAliveSupported()) return false;
+	return isKeepAliveRunning();
+}
+
+// 用户显式开启保活时请求通知权限（Android 13+）
+export function requestKeepAliveNotificationPermission() {
+	if (!androidKeepAliveSupported()) return;
+	requestNotificationPermission();
 }

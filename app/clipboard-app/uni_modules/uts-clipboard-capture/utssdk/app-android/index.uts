@@ -11,7 +11,15 @@ import {
 	MarkLocalWrite,
 	IsAccessibilityEnabled,
 	OpenAccessibilitySettings,
-	SetSyncConfig
+	SetSyncConfig,
+	IsIgnoringBatteryOptimizations,
+	RequestIgnoreBatteryOptimization,
+	StartKeepAlive,
+	StopKeepAlive,
+	IsKeepAliveRunning,
+	RequestNotificationPermission,
+	SetRemoteWrite,
+	FlushRemoteWrite
 } from "../interface.uts"
 
 const SERVICE_SUFFIX = "uts.sdk.modules.utsClipboardCapture.ClipboardCaptureService"
@@ -70,4 +78,56 @@ export const setSyncConfig: SetSyncConfig = function (server: string, token: str
 	const ctx = UTSAndroid.getAppContext()
 	if (ctx == null) return
 	CaptureStore.setSyncConfig(ctx, server, token, device, maxLength)
+	if (token.length === 0) RemoteClipboardSyncer.clearPending(ctx)
+}
+
+// ===== 后台保活：常驻前台通知与电池优化白名单 =====
+
+export const startKeepAlive: StartKeepAlive = function (): void {
+	const ctx = UTSAndroid.getAppContext()
+	if (ctx == null) return
+	KeepAliveManager.start(ctx)
+}
+
+export const stopKeepAlive: StopKeepAlive = function (): void {
+	const ctx = UTSAndroid.getAppContext()
+	if (ctx == null) return
+	KeepAliveManager.stop(ctx)
+}
+
+export const isKeepAliveRunning: IsKeepAliveRunning = function (): boolean {
+	return KeepAliveManager.isRunning()
+}
+
+export const isIgnoringBatteryOptimizations: IsIgnoringBatteryOptimizations = function (): boolean {
+	const ctx = UTSAndroid.getAppContext()
+	if (ctx == null) return true
+	return KeepAliveManager.isIgnoringBatteryOptimizations(ctx)
+}
+
+export const requestIgnoreBatteryOptimization: RequestIgnoreBatteryOptimization = function (): void {
+	const ctx = UTSAndroid.getAppContext()
+	if (ctx == null) return
+	KeepAliveManager.requestIgnoreBatteryOptimization(ctx)
+}
+
+export const requestNotificationPermission: RequestNotificationPermission = function (): void {
+	const ctx = UTSAndroid.getAppContext()
+	if (ctx == null) return
+	KeepAliveManager.requestNotificationPermission(ctx)
+}
+
+// 跨设备自动写入开关：开启后常驻服务会把其他设备新复制的内容写入本机剪贴板
+export const setRemoteWrite: SetRemoteWrite = function (enabled: boolean): void {
+	const ctx = UTSAndroid.getAppContext()
+	if (ctx == null) return
+	CaptureStore.setRemoteWrite(ctx, enabled)
+	if (!enabled) RemoteClipboardSyncer.clearPending(ctx)
+}
+
+// 回到前台时把被系统拦截而暂存的远程内容写入剪贴板
+export const flushRemoteWrite: FlushRemoteWrite = function (): boolean {
+	const ctx = UTSAndroid.getAppContext()
+	if (ctx == null) return false
+	return RemoteClipboardSyncer.flushPending(ctx)
 }

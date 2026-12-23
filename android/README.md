@@ -104,12 +104,36 @@ APK 输出在 `app/build/outputs/apk/release/`。
 
 > 提示：本骨架未提交 `gradlew` 与 `gradle-wrapper.jar`，由 Android Studio 打开时自动生成；`gradle-wrapper.properties` 已固定 Gradle 9.2.1。如果你的 Android Studio 较旧（不支持 AGP 9.0.1），请升级 Android Studio，或按官方旧版文档整体降级 AGP/Gradle/Kotlin。
 
+## 后台保活（常驻通知 + 电池优化白名单）
+
+- 插件清单 `uts-clipboard-capture/src/main/AndroidManifest.xml` 已声明：
+  - `FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE`（Android 14+ 前台服务类型 `specialUse`）
+  - `POST_NOTIFICATIONS`（Android 13+ 展示常驻通知的运行时权限）
+  - `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`（申请「忽略电池优化」）
+- 原生入口：`KeepAliveService`（前台通知，点按回到应用）、`KeepAlivePermissionActivity`（透明页请求通知权限）、`KeepAliveManager`（开关服务、查询与跳转电池优化设置）。
+- JS 侧在「设置 → 后台保活」提供两项：
+  - **常驻前台通知**：登录且未手动关闭保活，并在「已开启无障碍后台监听且系统已授权」或「已开启跨设备自动写入」之一成立时，由 `syncNativeConfig()` 自动启动/停止；开启时请求通知权限。
+  - **忽略电池优化**：优先弹系统「允许应用始终在后台运行」确认框，不支持时退回电池优化列表；页面每 500ms 轮询直到状态生效。
+- 注意：前台通知只能提升进程存活率、减少被 OEM 清理；**不能**绕过 Android 10+ 的后台剪贴板限制。从最近任务划掉 App 或强行停止后，前台服务会停止，系统也会自动关闭无障碍服务。
+
+## 跨设备自动写入（其他设备 → 本机剪贴板）
+
+- 开关：设置 →「跨设备同步 → 自动写入本机剪贴板」（默认开启，本地设置项 `remoteWrite`），开启时同步用 `setRemoteWrite` 下发到原生，切换账号/退出登录会重置游标。
+- 原生：`KeepAliveService` 每 4 秒调用 `RemoteClipboardSyncer.poll()`，GET `/api/clipboard/history?limit=50`，对比本机设备名与游标 `remote_last_id`，只取「其他设备」的新记录中最新一条；首次开启/换账号只建立基线不写入；本机自己上传的记录只推进游标，避免回环。写剪贴板前调用 `CaptureStore.markLocalWrite`，打断无障碍采集回环。
+- **系统限制（重要）**：Android 10+ 限制后台读剪贴板；部分 ROM（实测 realme RMX3800 / ColorOS Android 16）还把 `WRITE_CLIPBOARD` 的 AppOps 设为 `foreground`，后台 `setPrimaryClip` 会被静默拒绝（`clipboardAccessAllowed: op=30 result=false`，不抛异常），无障碍服务与前台服务均不豁免。
+  - App 在前台：`RemoteClipboardSyncer.writeNow()` 直接写入并校验；
+  - App 在后台：暂存 `remote_pending` 并发布通知「收到其他设备的剪贴板内容」（渠道 `zetai_remote_clip`，点按启动透明页 `RemoteCopyActivity` 在前台完成写入并立即结束）；若直接打开 ZETAI，`syncNativeConfig()` 调用 `flushRemoteWrite` 自动补写并清除通知。
+  - 关闭开关或退出登录时清理暂存与通知。
+- 新增插件文件：`RemoteClipboardSyncer.kt`、`RemoteCopyActivity.kt`（插件清单已注册透明 Activity），`strings.xml` 增加通知文案。
+
 ## 验证清单（真机）
 
 1. 启动应用不弹出「SDK 与 HBuilderX 版本不一致」，直接进入 uni-app x 首页。
 2. 登录后能看到设备与剪贴板记录，推送/同步正常（`uni-network` 生效）。
 3. 系统设置 → 无障碍 中出现「ZETAI 剪贴板监听」，开启后后台复制文本可被采集。
 4. 任意 App 选中文字 → 系统菜单出现「同步到 ZETAI」，点击后回到 App 可上传（`PROCESS_TEXT` 生效）。
+5. 设置 → 后台保活：「常驻前台通知」运行中时通知栏出现「ZETAI 剪切板同步中」；「忽略电池优化」显示「已允许后台运行」。
+6. 设置 → 跨设备同步：另一设备/curl 推送新记录，App 在前台时本机剪贴板自动更新；App 在后台时收到通知，点按通知或回到 App 后本机剪贴板更新（可用 App「同步」页的当前剪贴板内容或输入框粘贴验证）；关闭开关后不再写入。
 
 ## 常见问题
 

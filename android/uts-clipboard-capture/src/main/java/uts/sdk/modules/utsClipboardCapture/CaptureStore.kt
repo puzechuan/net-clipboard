@@ -16,6 +16,11 @@ object CaptureStore {
 	private const val KEY_TOKEN = "sync_token"
 	private const val KEY_DEVICE = "sync_device"
 	private const val KEY_MAX_LENGTH = "sync_max_length"
+	// 跨设备自动写入：开关、轮询游标（最后处理到的记录 id）、首次基线标记
+	private const val KEY_REMOTE_WRITE = "remote_write"
+	private const val KEY_REMOTE_LAST_ID = "remote_last_id"
+	private const val KEY_REMOTE_BASELINE = "remote_baseline"
+	private const val KEY_REMOTE_PENDING = "remote_pending"
 	private const val ECHO_WINDOW_MS = 3000L
 	private const val DEFAULT_MAX_LENGTH = 100000
 
@@ -35,12 +40,22 @@ object CaptureStore {
 	// 由 JS 层在同步配置时写入：服务地址、会话 token、设备名、单条长度上限
 	fun setSyncConfig(ctx: Context, server: String, token: String, device: String, maxLength: String) {
 		val limit = maxLength.toIntOrNull()?.takeIf { it > 0 } ?: DEFAULT_MAX_LENGTH
-		prefs(ctx).edit()
-			.putString(KEY_SERVER, server)
-			.putString(KEY_TOKEN, token)
-			.putString(KEY_DEVICE, device)
-			.putInt(KEY_MAX_LENGTH, limit)
-			.apply()
+		synchronized(lock) {
+			val p = prefs(ctx)
+			val oldServer = p.getString(KEY_SERVER, "") ?: ""
+			val oldToken = p.getString(KEY_TOKEN, "") ?: ""
+			val editor = p.edit()
+				.putString(KEY_SERVER, server)
+				.putString(KEY_TOKEN, token)
+				.putString(KEY_DEVICE, device)
+				.putInt(KEY_MAX_LENGTH, limit)
+			// 切换账号或服务器后重新建立远程游标，避免把旧账号的进度带到新账号
+			if (oldServer != server || oldToken != token) {
+				editor.putBoolean(KEY_REMOTE_BASELINE, true)
+				editor.remove(KEY_REMOTE_PENDING)
+			}
+			editor.apply()
+		}
 	}
 
 	fun getSyncConfig(ctx: Context): SyncConfig {
@@ -131,6 +146,62 @@ object CaptureStore {
 				if (s.isNotEmpty()) out.add(s)
 			}
 			return out.toTypedArray()
+		}
+	}
+
+	// ===== 跨设备自动写入（其他设备复制的内容写入本机剪贴板） =====
+
+	// 由 JS 层同步开关；每次从关到开都重新建立基线，
+	// 避免把开启前的历史记录一次性写进剪贴板。
+	fun setRemoteWrite(ctx: Context, enabled: Boolean) {
+		synchronized(lock) {
+			val p = prefs(ctx)
+			val was = p.getBoolean(KEY_REMOTE_WRITE, false)
+			val editor = p.edit().putBoolean(KEY_REMOTE_WRITE, enabled)
+			if (enabled && !was) editor.putBoolean(KEY_REMOTE_BASELINE, true)
+			if (!enabled) editor.putBoolean(KEY_REMOTE_BASELINE, false)
+			editor.apply()
+		}
+	}
+
+	fun isRemoteWriteEnabled(ctx: Context): Boolean =
+		prefs(ctx).getBoolean(KEY_REMOTE_WRITE, false)
+
+	fun needsRemoteBaseline(ctx: Context): Boolean =
+		prefs(ctx).getBoolean(KEY_REMOTE_BASELINE, false)
+
+	// 首次开启后建立游标：只记录当前最新记录 id，不写剪贴板
+	fun finishRemoteBaseline(ctx: Context, lastId: Long) {
+		synchronized(lock) {
+			prefs(ctx).edit()
+				.putLong(KEY_REMOTE_LAST_ID, lastId)
+				.putBoolean(KEY_REMOTE_BASELINE, false)
+				.apply()
+		}
+	}
+
+	fun getRemoteLastId(ctx: Context): Long = prefs(ctx).getLong(KEY_REMOTE_LAST_ID, 0L)
+
+	fun setRemoteLastId(ctx: Context, lastId: Long) {
+		synchronized(lock) {
+			prefs(ctx).edit().putLong(KEY_REMOTE_LAST_ID, lastId).apply()
+		}
+	}
+
+	// 后台被系统禁止写剪贴板时，暂存最新一条远程内容，等回到前台或点通知后再写入
+	fun setRemotePending(ctx: Context, text: String) {
+		if (text.isEmpty()) return
+		synchronized(lock) {
+			prefs(ctx).edit().putString(KEY_REMOTE_PENDING, text).apply()
+		}
+	}
+
+	fun getRemotePending(ctx: Context): String =
+		prefs(ctx).getString(KEY_REMOTE_PENDING, "") ?: ""
+
+	fun clearRemotePending(ctx: Context) {
+		synchronized(lock) {
+			prefs(ctx).edit().remove(KEY_REMOTE_PENDING).apply()
 		}
 	}
 
