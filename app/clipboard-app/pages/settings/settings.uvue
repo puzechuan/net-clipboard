@@ -81,8 +81,7 @@
 			</view>
 		</view>
 
-		<view v-if="loggedIn" class="logout-btn" @click="doLogout"><text class="logout-btn-text">退出登录</text></view>
-		<button v-else class="btn primary block" @click="goLogin"><text class="btn-text primary-text">去登录</text></button>
+		<button v-if="!loggedIn" class="btn primary block" @click="goLogin"><text class="btn-text primary-text">去登录</text></button>
 	</view>
 </template>
 
@@ -92,8 +91,6 @@
 		updateSettings,
 		isLoggedIn,
 		getMe,
-		logout,
-		clearSession,
 		isAccessibilityEnabled,
 	} from "../../common/api.js";
 	import {
@@ -315,17 +312,6 @@
 		uni.showToast({ title: "已保存", icon: "success" });
 	}
 
-	async function doLogout() {
-		await logout();
-		clearSession();
-		// 清空原生侧保存的 token，避免退出登录后后台仍用旧凭据上传
-		syncNativeConfig();
-		loggedIn.value = false;
-		username.value = "";
-		email.value = "";
-		uni.reLaunch({ url: "/pages/login/login" });
-	}
-
 	function goLogin() {
 		uni.reLaunch({ url: "/pages/login/login" });
 	}
@@ -481,20 +467,5 @@
 	}
 	.btn.block {
 		width: 100%;
-	}
-	.logout-btn {
-		background-color: #dd3333;
-		border-radius: 12px;
-		height: 42px;
-		margin-bottom: 14px;
-		flex-direction: row;
-		align-items: center;
-		justify-content: center;
-	}
-	.logout-btn-text {
-		color: #ffffff;
-		font-size: 14px;
-		font-weight: 600;
-		text-align: center;
 	}
 </style>

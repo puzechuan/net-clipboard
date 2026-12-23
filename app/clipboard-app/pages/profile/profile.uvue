@@ -2,7 +2,10 @@
 	<view class="page">
 		<view class="card">
 			<text class="label">当前登录身份</text>
-			<text class="current-name">{{ username || "-" }}</text>
+			<view class="account-row">
+				<text class="current-name">{{ username || "-" }}</text>
+				<view class="logout-pill" @click="doLogout"><text class="logout-pill-text">退出登录</text></view>
+			</view>
 			<view class="info-row">
 				<text class="info-label">账号类型</text>
 				<text class="info-value">{{ isAdmin ? "管理员" : "普通用户" }}</text>
@@ -100,7 +103,10 @@
 		changePassword,
 		sendChangeEmailCode,
 		changeEmail,
+		logout,
+		clearSession,
 	} from "../../common/api.js";
+	import { syncNativeConfig } from "../../common/capture.js";
 
 	const username = ref("");
 	const email = ref("");
@@ -169,6 +175,14 @@
 		if (countdownTimer) clearInterval(countdownTimer);
 		if (emailCountdownTimer) clearInterval(emailCountdownTimer);
 	});
+
+	async function doLogout() {
+		await logout();
+		clearSession();
+		// 清空原生侧保存的 token，避免退出登录后后台仍用旧凭据上传
+		syncNativeConfig();
+		uni.reLaunch({ url: "/pages/login/login" });
+	}
 
 	async function sendCode() {
 		if (countdown.value > 0) return;
@@ -288,11 +302,29 @@
 		color: #0b0b0b;
 		margin-bottom: 6px;
 	}
+	.account-row {
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		margin-bottom: 10px;
+	}
 	.current-name {
+		flex: 1;
+		width: 0;
 		font-size: 20px;
 		font-weight: 600;
 		color: #0b0b0b;
-		margin-bottom: 10px;
+		margin-right: 10px;
+	}
+	.logout-pill {
+		padding: 5px 12px;
+		border: 1px solid #dd3333;
+		border-radius: 14px;
+	}
+	.logout-pill-text {
+		font-size: 12px;
+		font-weight: 600;
+		color: #dd3333;
 	}
 	.info-row {
 		flex-direction: row;
