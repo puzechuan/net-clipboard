@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 	<string name="zetai_process_text_label">同步到 ZETAI</string>
+	<string name="zetai_shortcut_short_label">立即同步</string>
+	<string name="zetai_shortcut_long_label">立即同步</string>
+	<string name="zetai_shortcut_disabled_message">请先打开 ZETAI 并登录</string>
 	<string name="zetai_share_label">同步到 ZETAI 剪切板</string>
 	<string name="zetai_share_syncing">正在同步到 ZETAI…</string>
 	<string name="zetai_share_done">已同步到 ZETAI</string>

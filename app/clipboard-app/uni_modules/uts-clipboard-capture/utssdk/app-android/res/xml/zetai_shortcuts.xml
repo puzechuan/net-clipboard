@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+	<!-- 长按桌面应用图标出现「立即同步」：前台读取剪贴板第一条内容并同步 -->
+	<shortcut
+		android:shortcutId="zetai_sync_now"
+		android:enabled="true"
+		android:icon="@drawable/ic_zetai_shortcut_sync"
+		android:shortcutShortLabel="@string/zetai_shortcut_short_label"
+		android:shortcutLongLabel="@string/zetai_shortcut_long_label"
+		android:shortcutDisabledMessage="@string/zetai_shortcut_disabled_message">
+		<intent
+			android:action="android.intent.action.MAIN"
+			android:targetPackage="com.zetai.clipboard"
+			android:targetClass="uts.sdk.modules.utsClipboardCapture.SyncNowActivity" />
+	</shortcut>
+</shortcuts>

@@ -9,6 +9,13 @@
 	<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
 	<application>
+		<!-- 桌面长按应用图标的快捷方式菜单：合并到主 App 启动页，显示「立即同步」图标 -->
+		<activity android:name="io.dcloud.uniappxv.UniAppActivity">
+			<meta-data
+				android:name="android.app.shortcuts"
+				android:resource="@xml/zetai_shortcuts" />
+		</activity>
+
 		<!-- 系统选中文本菜单：复制文字后长按选择，出现「同步到 ZETAI」 -->
 		<activity
 			android:name="uts.sdk.modules.utsClipboardCapture.ProcessTextActivity"
@@ -57,7 +64,7 @@
 		<!-- 控制中心同步按钮的透明落地页：在前台读/写剪贴板并完成立即同步 -->
 		<activity
 			android:name="uts.sdk.modules.utsClipboardCapture.SyncNowActivity"
-			android:exported="false"
+			android:exported="true"
 			android:theme="@android:style/Theme.Translucent.NoTitleBar"
 			android:excludeFromRecents="true"
 			android:noHistory="true"
