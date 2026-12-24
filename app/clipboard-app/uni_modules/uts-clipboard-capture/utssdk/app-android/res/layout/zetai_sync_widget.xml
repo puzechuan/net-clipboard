@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+	android:id="@+id/zetai_widget_root"
+	android:layout_width="match_parent"
+	android:layout_height="match_parent"
+	android:orientation="vertical"
+	android:gravity="center"
+	android:background="@drawable/zetai_widget_bg"
+	android:padding="8dp">
+	<ImageView
+		android:id="@+id/zetai_widget_icon"
+		android:layout_width="44dp"
+		android:layout_height="44dp"
+		android:contentDescription="@string/zetai_widget_label"
+		android:src="@drawable/ic_zetai_widget_sync" />
+	<TextView
+		android:id="@+id/zetai_widget_title"
+		android:layout_width="wrap_content"
+		android:layout_height="wrap_content"
+		android:layout_marginTop="6dp"
+		android:text="@string/zetai_widget_label"
+		android:textColor="#FF1C1C1E"
+		android:textSize="13sp"
+		android:textStyle="bold" />
+	<TextView
+		android:id="@+id/zetai_widget_subtitle"
+		android:layout_width="wrap_content"
+		android:layout_height="wrap_content"
+		android:layout_marginTop="2dp"
+		android:text="@string/zetai_widget_subtitle"
+		android:textColor="#FF8E8E93"
+		android:textSize="10sp" />
+</LinearLayout>

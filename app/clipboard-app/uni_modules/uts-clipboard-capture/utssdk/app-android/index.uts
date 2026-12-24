@@ -27,9 +27,17 @@ const SERVICE_SUFFIX = "uts.sdk.modules.utsClipboardCapture.ClipboardCaptureServ
 
 // 注意：UTS 对未声明返回类型的函数会推断为 Unit，因此这里直接内联
 // UTSAndroid.getAppContext()，不要抽成无返回类型的辅助函数。
+// 桌面小组件 / 桌面图标长按「立即同步」由主页面承接：
+// 注册 Activity 生命周期监听，收到 ACTION_SYNC_NOW 后在前台同步并自动关闭主页面。
+const launchCtx = UTSAndroid.getAppContext()
+if (launchCtx != null) {
+	SyncOnMainLauncher.install(launchCtx)
+}
+
 export const configure: Configure = function (enabled: boolean): void {
 	const ctx = UTSAndroid.getAppContext()
 	if (ctx == null) return
+	SyncOnMainLauncher.install(ctx)
 	CaptureStore.setEnabled(ctx, enabled)
 }
 

@@ -4,6 +4,9 @@
 	<string name="zetai_shortcut_short_label">立即同步</string>
 	<string name="zetai_shortcut_long_label">立即同步</string>
 	<string name="zetai_shortcut_disabled_message">请先打开 ZETAI 并登录</string>
+	<string name="zetai_widget_label">立即同步</string>
+	<string name="zetai_widget_subtitle">剪贴板同步</string>
+	<string name="zetai_widget_description">点击同步当前剪贴板内容，无需打开应用</string>
 	<string name="zetai_share_label">同步到 ZETAI 剪切板</string>
 	<string name="zetai_share_syncing">正在同步到 ZETAI…</string>
 	<string name="zetai_share_done">已同步到 ZETAI</string>

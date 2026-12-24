@@ -19,7 +19,8 @@
 				<text class="menu-value">{{ accessibilityOn ? "系统已授权" : "未授权 / 不支持" }}</text>
 			</view>
 			<text class="hint">选中文本同步：在任意 App 长按选中文字，从菜单选「同步到 ZETAI」，回到 App 后自动上传。</text>
-			<text class="hint">桌面图标长按：长按 ZETAI 应用图标选「立即同步」，自动读取系统剪贴板第一条内容并同步，同时拉取其他设备最新内容写入本机剪贴板。</text>
+			<text class="hint">桌面图标长按：长按 ZETAI 应用图标选「立即同步」，进入主页面自动读取系统剪贴板第一条内容并同步，完成后自动关闭主页面。</text>
+			<text class="hint">桌面小组件：桌面长按空白处 → 卡片 → 全部卡片 → # 插件 →「立即同步」，点击后同样进入主页面同步当前剪贴板内容并自动关闭。</text>
 		</view>
 
 		<view class="card">

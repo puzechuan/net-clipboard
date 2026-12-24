@@ -32,11 +32,16 @@ typealias SetRemoteWrite = (enabled: Boolean) -> Unit
 typealias FlushRemoteWrite = () -> Boolean
 typealias RequestAddSyncTile = () -> Boolean
 val SERVICE_SUFFIX = "uts.sdk.modules.utsClipboardCapture.ClipboardCaptureService"
+val launchCtx = UTSAndroid.getAppContext()
+if (launchCtx != null) {
+    SyncOnMainLauncher.install(launchCtx)
+}
 val configure: Configure = fun(enabled: Boolean): Unit {
     val ctx = UTSAndroid.getAppContext()
     if (ctx == null) {
         return
     }
+    SyncOnMainLauncher.install(ctx)
     CaptureStore.setEnabled(ctx, enabled)
 }
 val drainPending: DrainPending = fun(): UTSArray<String> {

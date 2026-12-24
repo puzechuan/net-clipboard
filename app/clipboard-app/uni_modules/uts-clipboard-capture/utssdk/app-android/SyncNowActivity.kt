@@ -23,7 +23,7 @@ class SyncNowActivity : Activity() {
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 		// 放一个透明占位 View：ColorOS 的 TransparentWindowDetector 会把空窗口提前关闭，
-		// 从桌面快捷方式冷启动时会导致同步还没跑完 Activity 就被系统 CLOSE。
+		// 避免同步还没跑完 Activity 就被系统提前 CLOSE。
 		setContentView(View(this).apply { setBackgroundColor(Color.TRANSPARENT) })
 	}
 

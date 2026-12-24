@@ -22,6 +22,8 @@ object KeepAliveManager {
 
 	fun start(ctx: Context) {
 		val app = ctx.applicationContext
+		// 前台启动时顺带刷新桌面小组件的点击绑定
+		SyncWidgetProvider.updateAll(app)
 		try {
 			val intent = Intent(app, KeepAliveService::class.java)
 			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

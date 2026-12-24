@@ -9,6 +9,12 @@
 	<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
 	<application>
+		<!-- 在 Application 创建前安装主页面同步监听，保证桌面入口冷启动不漏掉 ACTION_SYNC_NOW -->
+		<provider
+			android:name="uts.sdk.modules.utsClipboardCapture.SyncInitProvider"
+			android:authorities="${applicationId}.zetai_sync_init"
+			android:exported="false" />
+
 		<!-- 桌面长按应用图标的快捷方式菜单：合并到主 App 启动页，显示「立即同步」图标 -->
 		<activity android:name="io.dcloud.uniappxv.UniAppActivity">
 			<meta-data
@@ -64,10 +70,23 @@
 		<!-- 控制中心同步按钮的透明落地页：在前台读/写剪贴板并完成立即同步 -->
 		<activity
 			android:name="uts.sdk.modules.utsClipboardCapture.SyncNowActivity"
-			android:exported="true"
+			android:exported="false"
 			android:theme="@android:style/Theme.Translucent.NoTitleBar"
 			android:excludeFromRecents="true"
 			android:launchMode="singleTop" />
+
+		<!-- 桌面小组件：点击后直接进入主页面同步，完成后自动关闭主页面 -->
+		<receiver
+			android:name="uts.sdk.modules.utsClipboardCapture.SyncWidgetProvider"
+			android:exported="true"
+			android:label="@string/zetai_widget_label">
+			<intent-filter>
+				<action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+			</intent-filter>
+			<meta-data
+				android:name="android.appwidget.provider"
+				android:resource="@xml/zetai_sync_widget_info" />
+		</receiver>
 
 		<!-- 控制中心（快捷设置）同步按钮：默认禁用，登录后由 SyncTileManager 启用 -->
 		<service

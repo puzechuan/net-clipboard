@@ -37,8 +37,8 @@ android/
 ├── uts-clipboard-capture/            # 本项目 UTS 插件对应的 Android Library 模块
 │   ├── build.gradle
 │   └── src/main/
-│       ├── AndroidManifest.xml       # 桌面图标快捷方式 + 选中文本菜单 + 系统分享 + 控制中心磁贴 + 无障碍服务
-│       ├── res/                      # 插件字符串、快捷方式图标与无障碍配置
+│       ├── AndroidManifest.xml       # 桌面图标快捷方式 + 桌面小组件 + 选中文本菜单 + 系统分享 + 控制中心磁贴 + 无障碍服务
+│       ├── res/                      # 插件字符串、快捷方式/小组件图标与布局、无障碍配置
 │       └── java/uts/sdk/modules/utsClipboardCapture/
 │           ├── BackgroundUploader.kt
 │           ├── CaptureStore.kt
@@ -118,7 +118,15 @@ APK 输出在 `app/build/outputs/apk/release/`。
 ## 桌面图标长按菜单（立即同步）
 
 - `res/xml/zetai_shortcuts.xml` 定义了静态 App Shortcut（`zetai_sync_now`），通过插件清单合并到主 App 启动页 `io.dcloud.uniappxv.UniAppActivity` 的 `android.app.shortcuts` 元数据，安装后长按桌面 ZETAI 图标即可看到带 `@drawable/ic_zetai_shortcut_sync` 图标的「立即同步」项，无需先打开 App。
-- 点击后直接启动透明的 `SyncNowActivity`（前台获取焦点后）：读取系统剪贴板第一条文本（`primaryClip.getItemAt(0)`），入队上传待发队列，再调用 `RemoteClipboardSyncer.syncNow()` 拉取其他设备最新记录写入本机剪贴板（与控制中心同步按钮一致）。未登录时 Toast 提示「请先打开 ZETAI 并登录」。
+- 点击后以 `ACTION_SYNC_NOW` 直接打开主页面 `io.dcloud.uniappxv.UniAppActivity`，由 `SyncOnMainLauncher`（插件注册 `ActivityLifecycleCallbacks`，`index.uts` 加载时安装）在前台读取系统剪贴板第一条文本（`primaryClip.getItemAt(0)`），入队上传待发队列，再调用 `RemoteClipboardSyncer.syncNow()` 拉取其他设备最新记录写入本机剪贴板，完成后 Toast 并自动 `finish()` 关闭主页面回到桌面。未登录时 Toast 提示「请先登录账号」。
+- 不再使用透明悬浮 Activity：ColorOS 上透明 Activity 置顶会重绘状态栏为黑色，并可能触发桌面图标重载/消失，改由主页面承接后彻底规避。
+
+## 桌面小组件（点击立即同步）
+
+- `SyncWidgetProvider`（`AppWidgetProvider`）由 `AndroidManifest.xml` 中的 `APPWIDGET_UPDATE` receiver（`exported="true"`，否则 ColorOS 卡片中心不会收录）注册，配置见 `res/xml/zetai_sync_widget_info.xml`（2×2，`updatePeriodMillis=1800000` 由系统定期重绑），外观见 `res/layout/zetai_sync_widget.xml` + `res/drawable/zetai_widget_bg.xml` + `res/drawable/ic_zetai_widget_sync.xml`（浅色半透明圆角卡片 + 蓝色同步箭头 +「立即同步 / 剪贴板同步」）。
+- 点击坑：ColorOS 要求 AppWidget 的点击 Intent 带明确 `action`（这里设为 `com.zetai.clipboard.ACTION_SYNC_NOW` + `CATEGORY_DEFAULT` + 显式 component），否则桌面会忽略 `PendingIntent`；另外进程重启后桌面可能丢失点击绑定，因此 `KeepAliveManager.start()` 在 App 回到前台时调用 `SyncWidgetProvider.updateAll()` 重新 `updateAppWidget`。
+- 添加路径：桌面长按空白处 → 卡片 → 全部卡片 → `#` 插件 →「立即同步」。ColorOS 卡片中心按应用名分组（Z 分组）只收录 OPPO 服务卡片，第三方标准 Android AppWidget 统一归在「# 插件」分组，因此不会出现在 ZETAI 应用名那一栏。
+- 点击小组件与长按图标菜单走同一条链路：以 `ACTION_SYNC_NOW` 打开主页面，在前台同步剪贴板第一条内容并拉取其他设备最新记录，完成后 Toast 并自动关闭主页面。Android 10+ 限制只有前台应用/输入法可读取剪贴板，因此必须由主页面短暂置顶。
 
 ## 系统分享（分享文本 → 同步到 ZETAI 剪切板）
 
@@ -167,13 +175,14 @@ APK 输出在 `app/build/outputs/apk/release/`。
 1. 启动应用不弹出「SDK 与 HBuilderX 版本不一致」，直接进入 uni-app x 首页。
 2. 登录后能看到设备与剪贴板记录，推送/同步正常（`uni-network` 生效）。
 3. 系统设置 → 无障碍 中出现「ZETAI 剪贴板监听」，开启后后台复制文本可被采集。
-4. 长按桌面 ZETAI 图标 → 菜单出现带同步图标的「立即同步」：点按后 Toast「已同步」，系统剪贴板第一条内容上传，其他设备最新记录写入本机剪贴板（静态 App Shortcut 生效）。
-5. 任意 App 选中文字 → 系统菜单出现「同步到 ZETAI」，点击后回到 App 可上传（`PROCESS_TEXT` 生效）。
-6. 任意 App 点分享 → 分享面板出现「同步到 ZETAI 剪切板」，点击后提示「已同步到 ZETAI」，其他设备的剪贴板历史出现该文本（`ACTION_SEND` 生效）；未登录时点击会提示并打开 App。
-7. 同步设置 → 后台保活：「常驻前台通知」运行中时通知栏出现「ZETAI 剪切板同步中」；「忽略电池优化」显示「已允许后台运行」。
-8. 控制中心同步按钮：未登录时系统控制中心编辑列表无「ZETAI 同步」；登录后在「同步设置」页点「添加到控制中心」出现系统确认框，确认后控制中心出现磁贴；点按磁贴依次上传当前剪贴板并拉取其他设备最新记录，Toast 提示「已同步」；退出登录后磁贴自动从控制中心移除。
-9. 同步设置 → 跨设备同步：另一设备/curl 推送新记录，App 在前台时本机剪贴板自动更新；App 在后台时收到通知，点按通知或回到 App 后本机剪贴板更新（可用 App「同步」页的当前剪贴板内容或输入框粘贴验证）；关闭开关后不再写入。
-10. 登录状态心跳：启动 App / 常驻服务运行时 logcat 可见 `ZetaiHeartbeat: heartbeat ok`，服务端设备列表的 `last_login_at` / `last_active_at` 更新为上报时刻，`expires_at` 顺延 7 天；`shared_prefs/zetai_capture.xml` 中 `session_heartbeat_at` 记录上报时间。
+4. 长按桌面 ZETAI 图标 → 菜单出现带同步图标的「立即同步」：点按后进入主页面，Toast「正在同步… / 同步完成」，系统剪贴板第一条内容上传，其他设备最新记录写入本机剪贴板，随后主页面自动关闭回到桌面（静态 App Shortcut 生效）。
+5. 桌面长按空白处 → 卡片 → 全部卡片 → # 插件 → 添加「立即同步」小组件，点按小组件 → 同样进入主页面完成同步并自动关闭（AppWidget 生效）。
+6. 任意 App 选中文字 → 系统菜单出现「同步到 ZETAI」，点击后回到 App 可上传（`PROCESS_TEXT` 生效）。
+7. 任意 App 点分享 → 分享面板出现「同步到 ZETAI 剪切板」，点击后提示「已同步到 ZETAI」，其他设备的剪贴板历史出现该文本（`ACTION_SEND` 生效）；未登录时点击会提示并打开 App。
+8. 同步设置 → 后台保活：「常驻前台通知」运行中时通知栏出现「ZETAI 剪切板同步中」；「忽略电池优化」显示「已允许后台运行」。
+9. 控制中心同步按钮：未登录时系统控制中心编辑列表无「ZETAI 同步」；登录后在「同步设置」页点「添加到控制中心」出现系统确认框，确认后控制中心出现磁贴；点按磁贴依次上传当前剪贴板并拉取其他设备最新记录，Toast 提示「已同步」；退出登录后磁贴自动从控制中心移除。
+10. 同步设置 → 跨设备同步：另一设备/curl 推送新记录，App 在前台时本机剪贴板自动更新；App 在后台时收到通知，点按通知或回到 App 后本机剪贴板更新（可用 App「同步」页的当前剪贴板内容或输入框粘贴验证）；关闭开关后不再写入。
+11. 登录状态心跳：启动 App / 常驻服务运行时 logcat 可见 `ZetaiHeartbeat: heartbeat ok`，服务端设备列表的 `last_login_at` / `last_active_at` 更新为上报时刻，`expires_at` 顺延 7 天；`shared_prefs/zetai_capture.xml` 中 `session_heartbeat_at` 记录上报时间。
 
 ## 常见问题
 
