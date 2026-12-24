@@ -67,7 +67,6 @@
 			android:exported="true"
 			android:theme="@android:style/Theme.Translucent.NoTitleBar"
 			android:excludeFromRecents="true"
-			android:noHistory="true"
 			android:launchMode="singleTop" />
 
 		<!-- 控制中心（快捷设置）同步按钮：默认禁用，登录后由 SyncTileManager 启用 -->

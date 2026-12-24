@@ -3,10 +3,12 @@ package uts.sdk.modules.utsClipboardCapture
 import android.app.Activity
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.View
 import android.widget.Toast
 import java.util.concurrent.Executors
 
@@ -20,23 +22,28 @@ class SyncNowActivity : Activity() {
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
+		// 放一个透明占位 View：ColorOS 的 TransparentWindowDetector 会把空窗口提前关闭，
+		// 从桌面快捷方式冷启动时会导致同步还没跑完 Activity 就被系统 CLOSE。
+		setContentView(View(this).apply { setBackgroundColor(Color.TRANSPARENT) })
 	}
 
-	// 拿到窗口焦点后才能读取剪贴板（Android 10+ 仅前台/输入法可读）
+	// 拿到窗口焦点后确保能读取剪贴板（Android 10+ 仅前台/输入法可读）
 	override fun onWindowFocusChanged(hasFocus: Boolean) {
 		super.onWindowFocusChanged(hasFocus)
 		if (hasFocus) startSync()
 	}
 
-	// 兜底：个别机型不回调焦点变化时也要完成同步并关闭
+	// 兜底：不依赖焦点回调，进入前台后极短延迟即开始同步，
+	// 避免桌面快捷方式过渡动画期间被系统提前结束（150ms 通常已拿到窗口焦点）
 	override fun onResume() {
 		super.onResume()
-		mainHandler.postDelayed({ startSync() }, 400)
+		mainHandler.postDelayed({ startSync() }, 150)
 	}
 
 	private fun startSync() {
 		if (started) return
 		started = true
+		Log.i(TAG, "startSync hasFocus=" + hasWindowFocus())
 		val app = applicationContext
 		val cfg = CaptureStore.getSyncConfig(app)
 		if (cfg.server.isEmpty() || cfg.token.isEmpty() || cfg.device.isEmpty()) {
@@ -47,6 +54,7 @@ class SyncNowActivity : Activity() {
 		toast(getString(R.string.zetai_tile_syncing))
 		// 当前系统剪贴板内容入队（跳过本 App 刚写回的内容，避免回环）
 		val clipText = readClipboardText()
+		Log.i(TAG, "clipboard read len=" + clipText.length)
 		if (clipText.isNotEmpty() && clipText.length <= cfg.maxLength) {
 			CaptureStore.enqueueManual(app, clipText)
 		}
