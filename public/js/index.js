@@ -157,14 +157,13 @@ function renderHistory() {
 	const histFoot = $("#histFoot");
 	const composeFoot = $("#composeFoot");
 
-	// 添加类入口（新建 / 读取剪贴板）仅对当前登录设备开放
+	// 添加类入口（新建 / 读取剪贴板）仅在选中当前登录设备时显示
 	const canAdd = isCurrentSelected();
 	const newBtn = $("#newBtn");
 	const readBtn = $("#readClipBtn");
-	newBtn.disabled = !canAdd;
-	readBtn.disabled = !canAdd;
-	newBtn.title = canAdd ? "" : "只能向当前登录设备添加内容";
-	readBtn.title = canAdd ? "读取本机剪贴板并同步（也可按 Ctrl+V 粘贴）" : "只能向当前登录设备添加内容";
+	newBtn.classList.toggle("hidden", !canAdd);
+	readBtn.classList.toggle("hidden", !canAdd);
+	readBtn.title = "读取本机剪贴板并同步（也可按 Ctrl+V 粘贴）";
 
 	if (state.mode === "compose") {
 		title.textContent = "新建剪贴板";

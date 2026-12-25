@@ -7,19 +7,21 @@
 
 class ApiClient;
 class ClipboardSync;
-class QCheckBox;
+class QAction;
 class QLabel;
 class QLineEdit;
 class QListWidget;
 class QPlainTextEdit;
-class QPushButton;
-class QSystemTrayIcon;
-class QAction;
-class QToolButton;
 class QPoint;
+class QPushButton;
+class QScrollArea;
+class QSystemTrayIcon;
 class QTimer;
+class QToolButton;
+class QVBoxLayout;
+class QWidget;
 
-// 主窗口：左栏历史列表 + 右栏详情，常驻系统托盘，负责登录态与同步生命周期
+// 主窗口：左栏设备列表 + 右栏剪贴板记录卡片流，与网页端布局一致；常驻系统托盘
 class MainWindow : public QMainWindow {
 	Q_OBJECT
 public:
@@ -29,6 +31,8 @@ protected:
 	void closeEvent(QCloseEvent *event) override;
 
 private:
+	enum class ViewMode { Browse, Compose };
+
 	void setupUi();
 	void setupTray();
 	void showLogin();
@@ -39,16 +43,23 @@ private:
 	void showDeviceMenu(const QPoint &pos);
 	void removeDeviceSessions(const QString &deviceName, const QStringList &sessionIds);
 	void loadHistory(bool reset);
+	void clearSearch(bool reload = true);
 	void refreshList();
-	void addListItem(const ClipItem &item);
-	ClipItem selectedItem() const;
+	void updateHeader();
+	void enterComposeMode();
+	void exitComposeMode();
+	void saveCompose();
+	void showStatus(const QString &text);
+	ClipItem itemById(qint64 id) const;
 	QString deviceFilter() const;
-	void copySelected();
-	void exportSelected();
-	void deleteSelected();
+	void copyItem(qint64 id);
+	void exportItem(qint64 id);
+	void deleteItem(qint64 id);
 	void clearVisible();
 	void openDevices();
 	void openSettings();
+	void openAccount();
+	void updateUserButton();
 	void doLogout();
 	void setSyncEnabled(bool enabled);
 	void updateSyncAction();
@@ -59,26 +70,34 @@ private:
 	QSystemTrayIcon *m_tray = nullptr;
 	QAction *m_syncAction = nullptr;
 
-	QLabel *m_statusLabel = nullptr;
+	ViewMode m_mode = ViewMode::Browse;
+	QLabel *m_deviceCountLabel = nullptr;
+	QListWidget *m_deviceList = nullptr;
+	QToolButton *m_refreshButton = nullptr;
+
+	QLabel *m_histTitle = nullptr;
+	QLabel *m_histMeta = nullptr;
+	QPushButton *m_readClipButton = nullptr;
+	QPushButton *m_newButton = nullptr;
+	QPushButton *m_userButton = nullptr;
 	QLineEdit *m_search = nullptr;
 	QTimer *m_searchTimer = nullptr;
-	QTimer *m_heartbeatTimer = nullptr;
-	QListWidget *m_deviceList = nullptr;
-	QLabel *m_deviceCountLabel = nullptr;
-	QPushButton *m_refreshButton = nullptr;
-	QPushButton *m_pushButton = nullptr;
-	QToolButton *m_moreButtonTop = nullptr;
-	QListWidget *m_list = nullptr;
-	QPushButton *m_moreButton = nullptr;
-	QPushButton *m_clearButton = nullptr;
-	QLabel *m_meta = nullptr;
-	QPlainTextEdit *m_detail = nullptr;
-	QPushButton *m_copyButton = nullptr;
-	QPushButton *m_exportButton = nullptr;
-	QPushButton *m_deleteButton = nullptr;
 
+	QScrollArea *m_cardsScroll = nullptr;
+	QWidget *m_cardsHost = nullptr;
+	QVBoxLayout *m_cardsLayout = nullptr;
+	QWidget *m_composeWidget = nullptr;
+	QPlainTextEdit *m_composeEdit = nullptr;
+	QLabel *m_composeCount = nullptr;
+
+	QWidget *m_browseFoot = nullptr;
+	QPushButton *m_clearButton = nullptr;
+	QWidget *m_composeFoot = nullptr;
+
+	QTimer *m_heartbeatTimer = nullptr;
 	QVector<ClipItem> m_items;
 	QString m_currentSessionId;
+	QString m_currentDeviceName;
 	qint64 m_before = 0;
 	int m_historyRequestId = 0;
 	bool m_hasMore = false;

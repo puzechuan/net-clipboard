@@ -10,6 +10,7 @@ INCLUDEPATH += $$PWD/src
 
 SOURCES += \
     src/main.cpp \
+    src/AccountDialog.cpp \
     src/AppSettings.cpp \
     src/ApiClient.cpp \
     src/ClipboardSync.cpp \
@@ -20,6 +21,7 @@ SOURCES += \
 
 HEADERS += \
     src/ClipItem.h \
+    src/AccountDialog.h \
     src/AppSettings.h \
     src/ApiClient.h \
     src/ClipboardSync.h \

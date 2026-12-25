@@ -10,6 +10,7 @@ find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Network)
 
 set(APP_SOURCES
     src/main.cpp
+    src/AccountDialog.cpp
     src/AppSettings.cpp
     src/ApiClient.cpp
     src/ClipboardSync.cpp
@@ -21,6 +22,7 @@ set(APP_SOURCES
 
 set(APP_HEADERS
     src/ClipItem.h
+    src/AccountDialog.h
     src/AppSettings.h
     src/ApiClient.h
     src/ClipboardSync.h

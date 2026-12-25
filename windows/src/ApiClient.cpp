@@ -61,9 +61,11 @@ void ApiClient::request(const QString &method, const QString &path, const QUrlQu
 			if (result.error.isEmpty()) result.error = reply->errorString();
 			if (result.status == 0) result.error = QStringLiteral("网络连接失败：") + reply->errorString();
 		}
-		// 登录接口本身的 401 是密码错误；退出登录的 401 无需提示过期
+		// 登录/换绑邮箱接口的 401 是密码错误（业务错误），退出登录的 401 无需提示过期
 		if (result.unauthorized && !m_token.isEmpty() && path != QLatin1String("/api/login") &&
-			path != QLatin1String("/api/logout")) {
+			path != QLatin1String("/api/logout") &&
+			path != QLatin1String("/api/me/email/code") &&
+			path != QLatin1String("/api/me/email")) {
 			emit sessionExpired();
 		}
 		if (cb) cb(result);
@@ -125,6 +127,22 @@ void ApiClient::changePassword(const QString &code, const QString &newPassword, 
 	request(QStringLiteral("POST"), QStringLiteral("/api/me/password"), {},
 			jsonBytes({{QStringLiteral("code"), code},
 					  {QStringLiteral("newPassword"), newPassword}}),
+			cb);
+}
+
+void ApiClient::sendChangeEmailCode(const QString &password, const QString &email, Callback cb) {
+	request(QStringLiteral("POST"), QStringLiteral("/api/me/email/code"), {},
+			jsonBytes({{QStringLiteral("password"), password},
+					  {QStringLiteral("email"), email}}),
+			cb);
+}
+
+void ApiClient::changeEmail(const QString &password, const QString &email, const QString &code,
+							Callback cb) {
+	request(QStringLiteral("POST"), QStringLiteral("/api/me/email"), {},
+			jsonBytes({{QStringLiteral("password"), password},
+					  {QStringLiteral("email"), email},
+					  {QStringLiteral("code"), code}}),
 			cb);
 }
 
