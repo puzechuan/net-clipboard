@@ -24,6 +24,7 @@ import {
 	setRemoteWrite,
 	flushRemoteWrite,
 	heartbeat,
+	registerDevice,
 } from "./api.js";
 
 function foregroundCaptureEnabled() {
@@ -163,6 +164,34 @@ async function reportHeartbeat() {
 
 // 应用启动/回到前台（syncNativeConfig 内调用）及登录后触发：
 // 距上次成功上报已满 1 小时才补报；进程存活期间由定时器每小时上报。
+let deviceBoundToken = "";
+
+// 启动/切换账号后向服务端认证本机设备 ID，确保当前会话绑定到该设备；
+// 若设备 ID 冲突已重新生成，则把新设备 ID 同步给原生侧
+export function ensureDeviceBinding() {
+	if (!isLoggedIn()) return;
+	const settings = getSettings();
+	const key = settings.server + "|" + settings.token + "|" + settings.deviceId + "|" + settings.device;
+	if (deviceBoundToken === key) return;
+	deviceBoundToken = key;
+	registerDevice().then((res) => {
+		if (!res || !res.ok) {
+			// 失败时允许下次重试，避免永久卡在失败态
+			if (deviceBoundToken === key) deviceBoundToken = "";
+			return;
+		}
+		const latest = getSettings();
+		if (latest.deviceId !== settings.deviceId) {
+			const fallbackMax = Number(getState().maxContentLength) > 0
+				? Number(getState().maxContentLength)
+				: DEFAULT_MAX_LENGTH;
+			setSyncConfig(latest.server, latest.token, latest.device, String(fallbackMax), latest.deviceId);
+		}
+	}).catch(() => {
+		if (deviceBoundToken === key) deviceBoundToken = "";
+	});
+}
+
 export function ensureHeartbeat() {
 	if (!isLoggedIn()) return;
 	if (!heartbeatStarted) {
@@ -184,9 +213,11 @@ export function syncNativeConfig() {
 	const fallbackMax = Number(getState().maxContentLength) > 0
 		? Number(getState().maxContentLength)
 		: DEFAULT_MAX_LENGTH;
-	setSyncConfig(settings.server, settings.token, settings.device, String(fallbackMax));
+	setSyncConfig(settings.server, settings.token, settings.device, String(fallbackMax), settings.deviceId);
 	// 跨设备自动写入：把开关同步给常驻服务（开启时由常驻服务拉取其他设备的新记录并写剪贴板）
 	setRemoteWrite(settings.remoteWrite !== false);
+	// 向服务端认证本机设备 ID 并绑定当前会话
+	ensureDeviceBinding();
 	// 原生常驻服务/前台时每小时上报登录状态（节流：距上次成功上报不足 1 小时不发请求）
 	ensureHeartbeat();
 	// 若之前因系统限制（后台禁止写剪贴板）暂存了远程内容，回到前台立即补写
@@ -215,7 +246,8 @@ export function syncNativeConfig() {
 				latest.server,
 				latest.token,
 				latest.device,
-				String(limit > 0 ? limit : fallbackMax)
+				String(limit > 0 ? limit : fallbackMax),
+				latest.deviceId
 			);
 		}
 	}).catch(() => {});

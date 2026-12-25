@@ -9,9 +9,9 @@
 					<text class="brand-title">ZETAI剪切板</text>
 				</view>
 			</view>
-			<view class="server-status" :class="serverOnline ? 'online' : 'offline'" @click="goServer">
-				<image class="server-icon" src="/static/server-settings.png" mode="aspectFit"></image>
-				<view class="server-dot"></view>
+			<view class="server-link" @click="goServer">
+				<text :class="serverOnline ? 'server-link-text-online' : 'server-link-text-offline'">设置服务器</text>
+				<view :class="serverOnline ? 'server-dot-online' : 'server-dot-offline'"></view>
 			</view>
 		</view>
 
@@ -100,7 +100,7 @@
 		const password = String(form.value.password || "");
 
 		if (address.length === 0) {
-			uni.showToast({ title: "请点击右上角图标设置服务器地址", icon: "none" });
+			uni.showToast({ title: "请点击右上角「设置服务器」填写服务器地址", icon: "none" });
 			return;
 		}
 		if (username.length === 0 || password.length === 0) {
@@ -160,32 +160,32 @@
 		font-size: 17px;
 		font-weight: 600;
 	}
-	.server-status {
-		height: 34px;
-		padding: 0 11px;
-		border-radius: 17px;
-		border: 1px solid #111111;
-		background-color: #111111;
+	.server-link {
 		flex-direction: row;
 		align-items: center;
-		justify-content: center;
+		padding: 6px 0 6px 10px;
 	}
-	.server-icon {
-		width: 17px;
-		height: 17px;
+	.server-link-text-online {
+		font-size: 12px;
+		color: #16a34a;
 	}
-	.server-dot {
-		width: 8px;
-		height: 8px;
+	.server-link-text-offline {
+		font-size: 12px;
+		color: #757575;
+	}
+	.server-dot-online {
+		width: 7px;
+		height: 7px;
+		border-radius: 4px;
+		background-color: #16a34a;
+		margin-left: 6px;
+	}
+	.server-dot-offline {
+		width: 7px;
+		height: 7px;
 		border-radius: 4px;
 		background-color: #d33;
 		margin-left: 6px;
-	}
-	.server-status.online .server-dot {
-		background-color: #16a34a;
-	}
-	.server-status.offline .server-dot {
-		background-color: #d33;
 	}
 	.card {
 		background-color: #ffffff;

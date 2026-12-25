@@ -102,6 +102,7 @@ object BackgroundUploader {
 			put("contentType", "text/plain")
 			put("source", "phone")
 			put("device", cfg.device)
+			if (cfg.deviceId.isNotEmpty()) put("deviceId", cfg.deviceId)
 			put("clientId", clientId)
 		}.toString().toByteArray(Charsets.UTF_8)
 

@@ -3,12 +3,14 @@
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QSysInfo>
+#include <QUuid>
 
 namespace {
 constexpr const char *KEY_SERVER = "server";
 constexpr const char *KEY_TOKEN = "token";
 constexpr const char *KEY_USERNAME = "username";
 constexpr const char *KEY_DEVICE = "device";
+constexpr const char *KEY_DEVICE_ID = "deviceId";
 constexpr const char *KEY_AUTO_UPLOAD = "autoUpload";
 constexpr const char *KEY_AUTO_DOWNLOAD = "autoDownload";
 constexpr const char *KEY_POLL_SECONDS = "pollSeconds";
@@ -67,6 +69,23 @@ QString AppSettings::deviceName() const {
 void AppSettings::setDeviceName(const QString &value) {
 	m_settings.setValue(KEY_DEVICE, value);
 	m_settings.sync();
+}
+
+QString AppSettings::deviceId() const {
+	QString value = m_settings.value(KEY_DEVICE_ID).toString().trimmed();
+	if (value.isEmpty()) {
+		value = QUuid::createUuid().toString(QUuid::WithoutBraces);
+		m_settings.setValue(KEY_DEVICE_ID, value);
+		m_settings.sync();
+	}
+	return value;
+}
+
+QString AppSettings::regenerateDeviceId() {
+	const QString value = QUuid::createUuid().toString(QUuid::WithoutBraces);
+	m_settings.setValue(KEY_DEVICE_ID, value);
+	m_settings.sync();
+	return value;
 }
 
 bool AppSettings::autoUpload() const { return m_settings.value(KEY_AUTO_UPLOAD, true).toBool(); }

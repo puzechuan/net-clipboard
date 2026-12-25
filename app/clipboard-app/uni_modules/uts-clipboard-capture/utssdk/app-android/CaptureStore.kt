@@ -15,6 +15,7 @@ object CaptureStore {
 	private const val KEY_SERVER = "sync_server"
 	private const val KEY_TOKEN = "sync_token"
 	private const val KEY_DEVICE = "sync_device"
+	private const val KEY_DEVICE_ID = "sync_device_id"
 	private const val KEY_MAX_LENGTH = "sync_max_length"
 	// 跨设备自动写入：开关、轮询游标（最后处理到的记录 id）、首次基线标记
 	private const val KEY_REMOTE_WRITE = "remote_write"
@@ -28,7 +29,7 @@ object CaptureStore {
 
 	private val lock = Any()
 
-	data class SyncConfig(val server: String, val token: String, val device: String, val maxLength: Int)
+	data class SyncConfig(val server: String, val token: String, val device: String, val deviceId: String, val maxLength: Int)
 
 	private fun prefs(ctx: Context): SharedPreferences =
 		ctx.applicationContext.getSharedPreferences(PREF, Context.MODE_PRIVATE)
@@ -39,8 +40,8 @@ object CaptureStore {
 
 	fun isEnabled(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_ENABLED, false)
 
-	// 由 JS 层在同步配置时写入：服务地址、会话 token、设备名、单条长度上限
-	fun setSyncConfig(ctx: Context, server: String, token: String, device: String, maxLength: String) {
+	// 由 JS 层在同步配置时写入：服务地址、会话 token、设备名、设备 ID、单条长度上限
+	fun setSyncConfig(ctx: Context, server: String, token: String, device: String, maxLength: String, deviceId: String) {
 		val limit = maxLength.toIntOrNull()?.takeIf { it > 0 } ?: DEFAULT_MAX_LENGTH
 		synchronized(lock) {
 			val p = prefs(ctx)
@@ -50,6 +51,7 @@ object CaptureStore {
 				.putString(KEY_SERVER, server)
 				.putString(KEY_TOKEN, token)
 				.putString(KEY_DEVICE, device)
+				.putString(KEY_DEVICE_ID, deviceId)
 				.putInt(KEY_MAX_LENGTH, limit)
 			// 切换账号或服务器后重新建立远程游标，避免把旧账号的进度带到新账号
 			if (oldServer != server || oldToken != token) {
@@ -69,6 +71,7 @@ object CaptureStore {
 			server = p.getString(KEY_SERVER, "") ?: "",
 			token = p.getString(KEY_TOKEN, "") ?: "",
 			device = p.getString(KEY_DEVICE, "") ?: "",
+			deviceId = p.getString(KEY_DEVICE_ID, "") ?: "",
 			maxLength = p.getInt(KEY_MAX_LENGTH, DEFAULT_MAX_LENGTH).takeIf { it > 0 } ?: DEFAULT_MAX_LENGTH,
 		)
 	}

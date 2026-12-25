@@ -21,6 +21,10 @@ public:
 	void setDeviceName(const QString &value);
 	static QString defaultDeviceName();
 
+	// 本机设备 ID：首次启动时用 UUID 生成并持久化，用于服务端区分同名设备
+	QString deviceId() const;
+	QString regenerateDeviceId();
+
 	bool autoUpload() const;      // 本机剪贴板变化自动上传
 	void setAutoUpload(bool value);
 	bool autoDownload() const;    // 远端新内容自动写回本机剪贴板

@@ -17,7 +17,7 @@ class QPushButton;
 class QScrollArea;
 class QSystemTrayIcon;
 class QTimer;
-class QToolButton;
+class SpinToolButton;
 class QVBoxLayout;
 class QWidget;
 
@@ -26,6 +26,8 @@ class MainWindow : public QMainWindow {
 	Q_OBJECT
 public:
 	explicit MainWindow(QWidget *parent = nullptr);
+	// 已有实例被再次启动时调用：从托盘/最小化恢复并置前
+	void bringToFront();
 
 protected:
 	void closeEvent(QCloseEvent *event) override;
@@ -52,6 +54,7 @@ private:
 	void showStatus(const QString &text);
 	ClipItem itemById(qint64 id) const;
 	QString deviceFilter() const;
+	QString deviceFilterId() const;
 	void copyItem(qint64 id);
 	void exportItem(qint64 id);
 	void deleteItem(qint64 id);
@@ -73,7 +76,7 @@ private:
 	ViewMode m_mode = ViewMode::Browse;
 	QLabel *m_deviceCountLabel = nullptr;
 	QListWidget *m_deviceList = nullptr;
-	QToolButton *m_refreshButton = nullptr;
+	SpinToolButton *m_refreshButton = nullptr;
 
 	QLabel *m_histTitle = nullptr;
 	QLabel *m_histMeta = nullptr;
@@ -98,6 +101,7 @@ private:
 	QVector<ClipItem> m_items;
 	QString m_currentSessionId;
 	QString m_currentDeviceName;
+	QString m_currentDeviceId;
 	qint64 m_before = 0;
 	int m_historyRequestId = 0;
 	bool m_hasMore = false;

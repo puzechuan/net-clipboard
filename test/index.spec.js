@@ -1273,6 +1273,252 @@ describe("控制台", () => {
 	});
 });
 
+describe("设备 ID 认证", () => {
+	const ID_A = "11111111-1111-4111-8111-111111111111";
+	const ID_B = "22222222-2222-4222-8222-222222222222";
+	const ID_C = "33333333-3333-4333-8333-333333333333";
+
+	it("登录/注册携带 UUID 设备 ID：同账号重复视为同一设备，跨账号冲突返回 409", async () => {
+		const first = await register("dev-user");
+		// 初始化管理员已在前面登记，这里用新账号重新登录并登记设备 ID
+		const loginA = await postJson(
+			"/api/login",
+			{ username: "dev-user", password: "correct-horse-battery", device: "同名电脑", deviceId: ID_A },
+			{ "x-client": "desktop" },
+		);
+		expect(loginA.status).toBe(200);
+		const { token: tokenA } = await loginA.json();
+
+		// 同账号再次用同一设备 ID 登录：duplicate=true，可与已有会话并行
+		const again = await postJson(
+			"/api/login",
+			{ username: "dev-user", password: "correct-horse-battery", device: "同名电脑", deviceId: ID_A },
+			{ "x-client": "desktop" },
+		);
+		expect(again.status).toBe(200);
+
+		// 另一台同名电脑使用不同设备 ID：登记成功，不应冲突
+		const loginB = await postJson(
+			"/api/login",
+			{ username: "dev-user", password: "correct-horse-battery", device: "同名电脑", deviceId: ID_B },
+			{ "x-client": "desktop" },
+		);
+		expect(loginB.status).toBe(200);
+		const { token: tokenB } = await loginB.json();
+
+		// 设备列表按设备 ID 拆分同名设备
+		const devices = (
+			await SELF.fetch("http://example.com/api/clipboard/devices", { headers: { cookie: first.cookie } })
+		).json();
+		const sameName = (await devices).devices.filter((d) => d.device === "同名电脑");
+		expect(sameName.map((d) => d.device_id).sort()).toEqual([ID_A, ID_B]);
+		expect(sameName.every((d) => d.session_ids.length >= 1)).toBe(true);
+
+		// 设备 ID 已被 dev-user 占用：其他账号登录或注册均返回 409 冲突
+		const conflictLogin = await postJson(
+			"/api/login",
+			{ username: "console-user", password: "correct-horse-battery", deviceId: ID_A },
+			{ "x-client": "desktop" },
+		);
+		expect(conflictLogin.status).toBe(409);
+		expect((await conflictLogin.json()).code).toBe("DEVICE_ID_CONFLICT");
+
+		const email = "dev-clone@example.com";
+		const code = await issueCode(email);
+		const conflictRegister = await postJson("/api/register", {
+			username: "dev-clone",
+			email,
+			code,
+			password: "correct-horse-battery",
+			deviceId: ID_A,
+		});
+		expect(conflictRegister.status).toBe(409);
+		expect((await conflictRegister.json()).code).toBe("DEVICE_ID_CONFLICT");
+		// 冲突时不留下半成品账号
+		expect(
+			(
+				await env.DB.prepare("SELECT id FROM users WHERE username = ?").bind("dev-clone").first()
+			)?.id,
+		).toBeFalsy();
+
+		// 非法 UUID 一律 400
+		expect(
+			(
+				await postJson(
+					"/api/login",
+					{ username: "dev-user", password: "correct-horse-battery", deviceId: "not-a-uuid" },
+					{ "x-client": "desktop" },
+				)
+			).status,
+		).toBe(400);
+		expect(
+			(
+				await SELF.fetch("http://example.com/api/device/register", {
+					method: "POST",
+					headers: { "content-type": "application/json", authorization: `Bearer ${tokenA}` },
+					body: JSON.stringify({ deviceId: "bad" }),
+				})
+			).status,
+		).toBe(400);
+
+		// 推送携带设备 ID：同名设备的历史彼此隔离，清空也只影响对应设备
+		const pushA = await SELF.fetch("http://example.com/api/clipboard", {
+			method: "POST",
+			headers: { "content-type": "application/json", authorization: `Bearer ${tokenA}` },
+			body: JSON.stringify({ content: "from computer A", device: "同名电脑", deviceId: ID_A }),
+		});
+		expect(pushA.status).toBe(201);
+		expect((await pushA.json()).item.device_id).toBe(ID_A);
+		const pushB = await SELF.fetch("http://example.com/api/clipboard", {
+			method: "POST",
+			headers: { "content-type": "application/json", authorization: `Bearer ${tokenB}` },
+			body: JSON.stringify({ content: "from computer B", device: "同名电脑", deviceId: ID_B }),
+		});
+		expect(pushB.status).toBe(201);
+
+		const historyA = await (
+			await SELF.fetch(`http://example.com/api/clipboard/history?deviceId=${ID_A}`, {
+				headers: { cookie: first.cookie },
+			})
+		).json();
+		expect(historyA.items.map((i) => i.content)).toEqual(["from computer A"]);
+		const historyB = await (
+			await SELF.fetch(`http://example.com/api/clipboard/history?deviceId=${ID_B}`, {
+				headers: { cookie: first.cookie },
+			})
+		).json();
+		expect(historyB.items.map((i) => i.content)).toEqual(["from computer B"]);
+		// 非法 deviceId 查询参数
+		expect(
+			(
+				await SELF.fetch("http://example.com/api/clipboard/history?deviceId=bad", {
+					headers: { cookie: first.cookie },
+				})
+			).status,
+		).toBe(400);
+
+		const clearA = await (
+			await SELF.fetch(`http://example.com/api/clipboard?deviceId=${ID_A}`, {
+				method: "DELETE",
+				headers: { cookie: first.cookie },
+			})
+		).json();
+		expect(clearA.deleted).toBe(1);
+		const remainB = await (
+			await SELF.fetch(`http://example.com/api/clipboard/history?deviceId=${ID_B}`, {
+				headers: { cookie: first.cookie },
+			})
+		).json();
+		expect(remainB.items.map((i) => i.content)).toEqual(["from computer B"]);
+
+		// 启动后上报设备 ID：把当前会话绑定到该设备并识别为同账号重复登记
+		const bound = await SELF.fetch("http://example.com/api/device/register", {
+			method: "POST",
+			headers: { "content-type": "application/json", authorization: `Bearer ${tokenA}` },
+			body: JSON.stringify({ deviceId: ID_B, device: "改名后的电脑" }),
+		});
+		expect(bound.status).toBe(200);
+		expect((await bound.json()).duplicate).toBe(true);
+		// 当前会话已绑定到 ID_B，且设备名同步更新
+		const boundDevices = await (
+			await SELF.fetch("http://example.com/api/clipboard/devices", {
+				headers: { authorization: `Bearer ${tokenA}` },
+			})
+		).json();
+		const currentDevice = boundDevices.devices.find((d) => d.current);
+		expect(currentDevice.device_id).toBe(ID_B);
+		expect(currentDevice.device).toBe("改名后的电脑");
+
+		// 用户删除时一并清理设备登记，释放设备 ID
+		const adminLogin = await postJson("/api/login", {
+			username: "root",
+			password: "root-password-123",
+		});
+		const adminCookie = sessionCookie(adminLogin);
+		const userId = (
+			await env.DB.prepare("SELECT id FROM users WHERE username = ?").bind("dev-user").first()
+		).id;
+		const deleted = await SELF.fetch(`http://example.com/api/console/users/${userId}`, {
+			method: "DELETE",
+			headers: { cookie: adminCookie },
+		});
+		expect(deleted.status).toBe(200);
+		const leftover = await env.DB.prepare("SELECT COUNT(*) AS count FROM devices WHERE user_id = ?")
+			.bind(userId)
+			.first();
+		expect(Number(leftover.count)).toBe(0);
+
+		// 释放后其他账号可重新登记该设备 ID
+		const reuse = await postJson(
+			"/api/login",
+			{ username: "console-user", password: "correct-horse-battery", deviceId: ID_A },
+			{ "x-client": "desktop" },
+		);
+		expect(reuse.status).toBe(200);
+	});
+
+	it("移除设备按设备 ID 精确删除剪贴板，不影响同名另一台设备", async () => {
+		const PURGE_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+		const PURGE_C = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+		const { cookie } = await register("dev-purge");
+		const loginA = await postJson(
+			"/api/login",
+			{ username: "dev-purge", password: "correct-horse-battery", device: "办公室电脑", deviceId: PURGE_A },
+			{ "x-client": "desktop" },
+		);
+		expect(loginA.status).toBe(200);
+		const { token: tokenA } = await loginA.json();
+		const loginB = await postJson(
+			"/api/login",
+			{ username: "dev-purge", password: "correct-horse-battery", device: "办公室电脑", deviceId: PURGE_C },
+			{ "x-client": "desktop" },
+		);
+		expect(loginB.status).toBe(200);
+		const { token: tokenB } = await loginB.json();
+
+		for (const [token, content] of [
+			[tokenA, "device A note"],
+			[tokenB, "device C note"],
+		]) {
+			const res = await SELF.fetch("http://example.com/api/clipboard", {
+				method: "POST",
+				headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+				body: JSON.stringify({ content, device: "办公室电脑" }),
+			});
+			expect(res.status).toBe(201);
+			expect((await res.json()).item.device_id).toBe(token === tokenA ? PURGE_A : PURGE_C);
+		}
+		await push(cookie, "web note");
+
+		const { sessions } = await (
+			await SELF.fetch("http://example.com/api/console/sessions?page=1&page_size=50", {
+				headers: { cookie },
+			})
+		).json();
+		const target = sessions.find((s) => s.device_id === PURGE_A);
+		expect(target).toBeTruthy();
+		const removed = await SELF.fetch(`http://example.com/api/console/sessions/${target.id}`, {
+			method: "DELETE",
+			headers: { cookie },
+		});
+		expect(removed.status).toBe(200);
+		expect((await removed.json()).clipboard_deleted).toBe(1);
+
+		const remainC = await (
+			await SELF.fetch(`http://example.com/api/clipboard/history?deviceId=${PURGE_C}`, {
+				headers: { cookie },
+			})
+		).json();
+		expect(remainC.items.map((i) => i.content)).toEqual(["device C note"]);
+		const remainA = await (
+			await SELF.fetch(`http://example.com/api/clipboard/history?deviceId=${PURGE_A}`, {
+				headers: { cookie },
+			})
+		).json();
+		expect(remainA.items).toEqual([]);
+	});
+});
+
 describe("定时清理", () => {
 	it("每周定时任务清理 7 天前的剪贴板记录、过期会话与验证码", async () => {
 		const { cookie, body: userBody } = await register("cleanup-user");

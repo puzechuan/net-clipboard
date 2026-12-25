@@ -109,7 +109,14 @@ object RemoteClipboardSyncer {
 			val id = item.optLong("id", 0L)
 			if (id <= lastId) continue
 			val device = item.optString("device", "")
-			if (device == cfg.device) continue
+			val deviceId = item.optString("device_id", "")
+			// 优先按设备 ID 判断是否本机上传；旧记录无 device_id 时回退设备名
+			val isOwn = if (deviceId.isNotEmpty() && cfg.deviceId.isNotEmpty()) {
+				deviceId == cfg.deviceId
+			} else {
+				device == cfg.device
+			}
+			if (isOwn) continue
 			val content = item.optString("content", "")
 			if (content.isEmpty()) continue
 			if (id > remoteId) {

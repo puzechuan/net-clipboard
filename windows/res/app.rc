@@ -1,3 +1,6 @@
+// 本文件为 UTF-8 编码；显式声明代码页，避免 windres 按本地代码页解析导致版本信息中文乱码
+#pragma code_page(65001)
+
 IDI_ICON1 ICON DISCARDABLE "app.ico"
 
 #include <windows.h>
@@ -16,7 +19,7 @@ BEGIN
         BLOCK "080404b0"
         BEGIN
             VALUE "CompanyName", "ZETAI"
-            VALUE "FileDescription", "ZETAI剪切板 Windows 客户端"
+            VALUE "FileDescription", "ZETAI剪切板"
             VALUE "FileVersion", "1.0.0.0"
             VALUE "ProductName", "ZETAI剪切板"
             VALUE "ProductVersion", "1.0.0.0"

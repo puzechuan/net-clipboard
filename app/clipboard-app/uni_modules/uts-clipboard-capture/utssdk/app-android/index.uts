@@ -81,12 +81,12 @@ export const openAccessibilitySettings: OpenAccessibilitySettings = function ():
 	ctx.startActivity(intent)
 }
 
-// 把服务地址、会话 token、设备名与长度上限同步给原生侧，
+// 把服务地址、会话 token、设备名、长度上限与设备 ID 同步给原生侧，
 // 无障碍服务捕获到文本后由原生在后台直接 HTTP 上传（Android 10+ 无法后台读剪贴板）。
-export const setSyncConfig: SetSyncConfig = function (server: string, token: string, device: string, maxLength: string): void {
+export const setSyncConfig: SetSyncConfig = function (server: string, token: string, device: string, maxLength: string, deviceId: string): void {
 	const ctx = UTSAndroid.getAppContext()
 	if (ctx == null) return
-	CaptureStore.setSyncConfig(ctx, server, token, device, maxLength)
+	CaptureStore.setSyncConfig(ctx, server, token, device, maxLength, deviceId)
 	if (token.length === 0) RemoteClipboardSyncer.clearPending(ctx)
 }
 

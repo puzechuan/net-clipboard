@@ -74,21 +74,34 @@
 			handleNotInitialized();
 			return;
 		}
+		if (!probe.ok) {
+			saving.value = false;
+			uni.showToast({ title: probe.error || "无法连接服务器", icon: "none", duration: 2500 });
+			return;
+		}
 		form.value.server = server;
 		const old = getSettings().server;
-		if (server !== old) {
+		const changed = server !== old;
+		if (changed) {
 			// 换了服务器，旧会话在新服务器上无效，清掉登录状态
 			updateSettings({ server: server, token: "", username: "" });
-			saving.value = false;
-			uni.showToast({ title: "已保存，请重新登录", icon: "none" });
-			setTimeout(() => {
-				uni.reLaunch({ url: "/pages/login/login" });
-			}, 400);
 		} else {
 			updateSettings({ server: server });
-			saving.value = false;
-			uni.showToast({ title: "已保存", icon: "success" });
 		}
+		saving.value = false;
+		uni.showToast({ title: changed ? "连接成功，请重新登录" : "连接成功", icon: "success" });
+		setTimeout(() => {
+			if (changed) {
+				uni.reLaunch({ url: "/pages/login/login" });
+				return;
+			}
+			const pages = getCurrentPages();
+			if (pages.length > 1) {
+				uni.navigateBack();
+			} else {
+				uni.reLaunch({ url: "/pages/index/index" });
+			}
+		}, 500);
 	}
 
 	async function testConnection() {

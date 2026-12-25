@@ -11,6 +11,12 @@ import {
 	validEmail,
 } from "./email-code-service.js";
 import { allowRegistration } from "./config-service.js";
+import { ensureDeviceAvailable, normalizeDeviceId } from "./device-service.js";
+
+function hasInvalidDeviceId(body) {
+	if (body.deviceId === undefined || body.deviceId === null || body.deviceId === "") return false;
+	return !normalizeDeviceId(body.deviceId);
+}
 
 function iterations(env) {
 	const value = Number(env.PASSWORD_ITERATIONS);
@@ -87,6 +93,15 @@ export function registerUserService(api) {
 		if (!validPassword(password)) {
 			return fail(c, 400, "密码长度需在 8-128 位之间");
 		}
+		if (hasInvalidDeviceId(body)) return fail(c, 400, "deviceId 必须为合法的 UUID");
+		// 注册前先校验设备 ID 是否被其他账号占用，避免建号后又因冲突失败
+		if (body.deviceId) {
+			try {
+				await ensureDeviceAvailable(env.DB, normalizeDeviceId(body.deviceId));
+			} catch (error) {
+				return failFromError(c, error);
+			}
+		}
 
 		const usernameTaken = await env.DB.prepare("SELECT id FROM users WHERE username = ?")
 			.bind(username)
@@ -117,7 +132,12 @@ export function registerUserService(api) {
 		}
 
 		const userId = Number(result.meta?.last_row_id);
-		const token = await signIn(c, userId, { device: body.device });
+		let token;
+		try {
+			token = await signIn(c, userId, { device: body.device, deviceId: body.deviceId });
+		} catch (error) {
+			return failFromError(c, error);
+		}
 		const user = { id: userId, username, email, created_at: createdAt, is_admin: false };
 		return c.json(wantsToken(c) ? { user, token } : { user }, 201);
 	});
@@ -127,6 +147,7 @@ export function registerUserService(api) {
 		if (!body) return fail(c, 400, "请求格式错误");
 		const identifier = String(body.username ?? "").trim();
 		const password = String(body.password ?? "");
+		if (hasInvalidDeviceId(body)) return fail(c, 400, "deviceId 必须为合法的 UUID");
 
 		const user = await c.env.DB.prepare(
 			"SELECT id, username, email, password_hash, created_at, is_admin, disabled FROM users WHERE username = ? OR email = ?",
@@ -138,7 +159,12 @@ export function registerUserService(api) {
 		}
 		if (user.disabled) return fail(c, 403, "账号已被禁用，请联系管理员");
 
-		const token = await signIn(c, user.id, { device: body.device });
+		let token;
+		try {
+			token = await signIn(c, user.id, { device: body.device, deviceId: body.deviceId });
+		} catch (error) {
+			return failFromError(c, error);
+		}
 		const payload = { user: publicUser(user) };
 		if (wantsToken(c)) payload.token = token;
 		return c.json(payload);

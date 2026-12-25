@@ -5,14 +5,15 @@
     python package-single-exe.py
     python package-single-exe.py --app build-package/release/ZETAIClipboard.exe \
         --qt-bin D:/Qt/6.8.3/mingw_64/bin --mingw-bin D:/Qt/Tools/mingw1310_64/bin \
-        --out release/ZETAIClipboard.exe
+        --out release/ZETAIClipboard.exe --setup-out release/ZETAIClipboard-Setup.exe
 
 流程：
 1. 把编译好的 ZETAIClipboard.exe 复制到临时 staging 目录，调用 windeployqt 收集 Qt DLL 与插件；
-2. 将 staging 内全部文件打成自定义归档（ZTAP1），作为 RCDATA 资源嵌入启动器；
-3. 用 windres + g++ 编译 windows/launcher/launcher.cpp，产出单个自解压 exe。
-首次运行时启动器把归档解包到 %LOCALAPPDATA%\\ZETAIClipboard\\app-<buildId> 并启动主程序，
-后续启动直接复用缓存。
+2. 将 staging 内全部文件打成自定义归档（ZTAP1），作为 RCDATA 资源嵌入启动器与安装程序；
+3. 用 windres + g++ 编译 windows/launcher/launcher.cpp，产出单个自解压 exe：首次运行解包到
+   %LOCALAPPDATA%\\ZETAIClipboard\\app-<buildId> 并启动主程序，后续启动直接复用缓存；
+4. 用 windres + g++ 编译 windows/installer/installer.cpp，产出安装程序 exe：界面中自选释放目录，
+   支持 `--silent [--dir <目录>]` 静默安装，默认输出 release/ZETAIClipboard-Setup.exe。
 """
 
 from __future__ import annotations
@@ -31,6 +32,8 @@ DEFAULT_QT_BIN = Path("D:/Qt/6.8.3/mingw_64/bin")
 DEFAULT_MINGW_BIN = Path("D:/Qt/Tools/mingw1310_64/bin")
 DEFAULT_APP = WINDOWS_DIR / "build-package" / "release" / "ZETAIClipboard.exe"
 DEFAULT_OUT = WINDOWS_DIR / "release" / "ZETAIClipboard.exe"
+DEFAULT_SETUP_OUT = WINDOWS_DIR / "release" / "ZETAIClipboard-Setup.exe"
+INSTALLER_SRC = WINDOWS_DIR / "installer" / "installer.cpp"
 WORK_DIR = WINDOWS_DIR / "build-package" / "single"
 
 
@@ -100,12 +103,44 @@ def compile_launcher(archive: bytes, mingw_bin: Path, out: Path) -> None:
     print(f"[完成] {out}  ({out.stat().st_size / 1048576:.1f} MB, buildId={build_id})")
 
 
+def compile_installer(archive: bytes, mingw_bin: Path, out: Path) -> None:
+    """编译带目录选择界面的安装程序（同样内嵌运行包）。"""
+    WORK_DIR.mkdir(parents=True, exist_ok=True)
+    bundle_path = WORK_DIR / "bundle.bin"
+    bundle_path.write_bytes(archive)
+
+    installer_build = WORK_DIR / "installer_build.cpp"
+    installer_build.write_text(INSTALLER_SRC.read_text(encoding="utf-8"), encoding="utf-8")
+
+    icon = WINDOWS_DIR / "res" / "app.ico"
+    rc_path = WORK_DIR / "installer.rc"
+    rc_path.write_text(
+        f'1 ICON "{icon.as_posix()}"\nZETAIBUNDLE RCDATA "{bundle_path.as_posix()}"\n',
+        encoding="utf-8",
+    )
+
+    res_obj = WORK_DIR / "installer_res.o"
+    run([mingw_bin / "windres.exe", rc_path, "-O", "coff", "-o", res_obj])
+
+    out.parent.mkdir(parents=True, exist_ok=True)
+    gxx = mingw_bin / "g++.exe"
+    run([
+        gxx, "-O2", "-municode", "-mwindows", "-static", "-static-libgcc", "-static-libstdc++",
+        "-finput-charset=UTF-8", "-fexec-charset=UTF-8", "-Wl,-s",
+        installer_build, res_obj, "-o", out,
+        "-lole32", "-luuid", "-lshell32", "-luser32", "-lgdi32",
+    ])
+    print(f"[完成] 安装程序 {out}  ({out.stat().st_size / 1048576:.1f} MB)")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="打包 Windows 单文件 exe")
     parser.add_argument("--app", type=Path, default=DEFAULT_APP, help="已编译的 ZETAIClipboard.exe")
     parser.add_argument("--qt-bin", type=Path, default=DEFAULT_QT_BIN, help="Qt bin 目录")
     parser.add_argument("--mingw-bin", type=Path, default=DEFAULT_MINGW_BIN, help="MinGW bin 目录")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="输出单文件 exe")
+    parser.add_argument("--setup-out", type=Path, default=DEFAULT_SETUP_OUT,
+                        help="输出带目录选择的安装程序 exe")
     parser.add_argument("--stage", type=Path, default=WORK_DIR / "stage", help="临时部署目录")
     args = parser.parse_args()
 
@@ -115,6 +150,7 @@ def main() -> None:
     deploy(args.app.resolve(), args.qt_bin.resolve(), args.stage.resolve())
     archive = build_archive(args.stage.resolve())
     compile_launcher(archive, args.mingw_bin.resolve(), args.out.resolve())
+    compile_installer(archive, args.mingw_bin.resolve(), args.setup_out.resolve())
 
 
 if __name__ == "__main__":

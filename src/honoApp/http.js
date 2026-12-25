@@ -20,7 +20,9 @@ export async function readJson(c) {
 export function failFromError(c, error) {
 	const status = Number(error?.status);
 	if (Number.isInteger(status) && status >= 400 && status <= 599) {
-		return fail(c, status, error.message || "请求失败");
+		const payload = { error: error.message || "请求失败" };
+		if (error.code) payload.code = error.code;
+		return c.json(payload, status);
 	}
 	console.error(error);
 	return fail(c, 500, "服务器内部错误");
@@ -43,6 +45,7 @@ export function publicClip(row) {
 		content_type: row.content_type ?? "text/plain",
 		source: row.source ?? "phone",
 		device: row.device ?? null,
+		device_id: row.device_id ?? null,
 		client_id: row.client_id ?? null,
 		created_at: row.created_at,
 	};

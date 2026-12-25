@@ -4,6 +4,7 @@
 import { randomToken, sha256Hex } from "../crypto.js";
 import { fail, nowSeconds } from "./http.js";
 import { isInitialized } from "../service/init-state.js";
+import { claimDevice, normalizeDeviceId } from "../service/device-service.js";
 
 const COOKIE_NAME = "nc_session";
 // 会话有效期 7 天：每次心跳上报会把有效期从当前时刻顺延 7 天；连续 7 天未上报即失效
@@ -191,6 +192,7 @@ function cleanLabel(value, maxLength) {
 
 // 登录并写入会话 Cookie；返回原始 token 供 App / 桌面端使用
 // options.device 可传入设备名（App / 桌面端传设备设置，网页端不传则由 UA 推断）
+// options.deviceId 为客户端生成的 UUID 设备标识，由服务端登记并校验是否重复
 export async function signIn(c, userId, options = {}) {
 	const token = randomToken(32);
 	const tokenHash = await sha256Hex(token);
@@ -205,6 +207,18 @@ export async function signIn(c, userId, options = {}) {
 			: client === "desktop"
 				? "Windows 桌面端"
 				: summarizeUserAgent(userAgent) || "浏览器");
+
+	let deviceId = null;
+	if (options.deviceId !== undefined && options.deviceId !== null && options.deviceId !== "") {
+		deviceId = normalizeDeviceId(options.deviceId);
+		if (!deviceId) {
+			const error = new Error("deviceId 必须为合法的 UUID");
+			error.status = 400;
+			throw error;
+		}
+		await claimDevice(c.env.DB, userId, deviceId, device);
+	}
+
 	const forwarded = request.headers.get("x-forwarded-for") ?? "";
 	const ip =
 		cleanLabel(request.headers.get("cf-connecting-ip") || forwarded.split(",")[0], 64) || null;
@@ -216,9 +230,9 @@ export async function signIn(c, userId, options = {}) {
 		.bind(now, now - SESSION_MAX_AGE)
 		.run();
 	await c.env.DB.prepare(
-		"INSERT INTO sessions (token_hash, user_id, expires_at, created_at, last_active_at, client, device, user_agent, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		"INSERT INTO sessions (token_hash, user_id, expires_at, created_at, last_active_at, client, device, device_id, user_agent, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 	)
-		.bind(tokenHash, userId, now + SESSION_MAX_AGE, now, now, client, device, userAgent, ip)
+		.bind(tokenHash, userId, now + SESSION_MAX_AGE, now, now, client, device, deviceId, userAgent, ip)
 		.run();
 	c.header(
 		"set-cookie",

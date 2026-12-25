@@ -21,7 +21,7 @@ typealias RequeuePending = (text: String) -> Unit
 typealias MarkLocalWrite = (text: String) -> Unit
 typealias IsAccessibilityEnabled = () -> Boolean
 typealias OpenAccessibilitySettings = () -> Unit
-typealias SetSyncConfig = (server: String, token: String, device: String, maxLength: String) -> Unit
+typealias SetSyncConfig = (server: String, token: String, device: String, maxLength: String, deviceId: String) -> Unit
 typealias IsIgnoringBatteryOptimizations = () -> Boolean
 typealias RequestIgnoreBatteryOptimization = () -> Unit
 typealias StartKeepAlive = () -> Unit
@@ -92,12 +92,12 @@ val openAccessibilitySettings: OpenAccessibilitySettings = fun(): Unit {
     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     ctx.startActivity(intent)
 }
-val setSyncConfig: SetSyncConfig = fun(server: String, token: String, device: String, maxLength: String): Unit {
+val setSyncConfig: SetSyncConfig = fun(server: String, token: String, device: String, maxLength: String, deviceId: String): Unit {
     val ctx = UTSAndroid.getAppContext()
     if (ctx == null) {
         return
     }
-    CaptureStore.setSyncConfig(ctx, server, token, device, maxLength)
+    CaptureStore.setSyncConfig(ctx, server, token, device, maxLength, deviceId)
     if (token.length === 0) {
         RemoteClipboardSyncer.clearPending(ctx)
     }
@@ -227,8 +227,8 @@ open class UniUTSMethodRegister {
                     6 -> 
                         {
                             when (params.size) {
-                                4 -> 
-                                    return setSyncConfig(params[0] as String, params[1] as String, params[2] as String, params[3] as String)
+                                5 -> 
+                                    return setSyncConfig(params[0] as String, params[1] as String, params[2] as String, params[3] as String, params[4] as String)
                                 else -> 
                                     throw UTSError("setSyncConfig parameters length error, got " + params.size + " parameters")
                             }

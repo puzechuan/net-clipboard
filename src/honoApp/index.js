@@ -6,6 +6,7 @@ import { fail } from "./http.js";
 import { accessPolicy, assetPolicy } from "./security.js";
 import { registerUserService } from "../service/user-service.js";
 import { registerClipboardService } from "../service/clipboard-service.js";
+import { registerDeviceService } from "../service/device-service.js";
 import { registerConfigService } from "../service/config-service.js";
 import { registerInitService } from "../service/init-service.js";
 import { registerConsoleService } from "../service/console-service.js";
@@ -39,6 +40,7 @@ api.get("/health", async (c) =>
 registerInitService(api);
 registerUserService(api);
 registerConsoleService(api);
+registerDeviceService(api);
 registerClipboardService(api);
 registerConfigService(api);
 

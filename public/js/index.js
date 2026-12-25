@@ -1,4 +1,4 @@
-import { getMe } from "../api/user-api.js";
+import { getMe, registerDevice } from "../api/user-api.js";
 import { getConfig } from "../api/config-api.js";
 import {
 	getDevices,
@@ -30,8 +30,17 @@ const state = {
 	mode: "view", // view | compose
 	syncing: false, // 读取剪贴板 / 粘贴同步进行中，防止重复推送
 	currentSessionId: "", // 当前会话 id，移除设备时用于排除自己
-	menuDevice: "", // 右键菜单当前针对的设备
+	menuDevice: "", // 右键菜单当前针对的设备（设备 key）
 };
+
+// 设备唯一键：优先 device_id，旧会话无 device_id 时回退设备名
+function deviceKey(device) {
+	return device?.device_id ? `id:${device.device_id}` : `name:${device?.device || ""}`;
+}
+
+function selectedDevice() {
+	return state.devices.find((d) => deviceKey(d) === state.selectedDevice) || null;
+}
 
 function handleAuthError(error) {
 	if (error && error.status === 401) {
@@ -78,7 +87,7 @@ function currentDeviceName() {
 // 只有选中当前登录设备时才允许添加内容，其他设备仅供查看
 function isCurrentSelected() {
 	const cur = currentDevice();
-	return !!cur && state.selectedDevice === cur.device;
+	return !!cur && state.selectedDevice === deviceKey(cur);
 }
 
 function rememberDevice(device) {
@@ -100,18 +109,18 @@ function savedDevice() {
 
 function pickDefaultDevice() {
 	const saved = savedDevice();
-	if (saved && state.devices.some((d) => d.device === saved)) return saved;
+	if (saved && state.devices.some((d) => deviceKey(d) === saved)) return saved;
 	// 默认选中当前登录设备：只有当前设备可以添加内容
 	const cur = currentDevice();
-	if (cur) return cur.device;
+	if (cur) return deviceKey(cur);
 	const appDevice = state.devices.find((d) => d.client === "app");
-	if (appDevice) return appDevice.device;
-	return state.devices[0]?.device || "";
+	if (appDevice) return deviceKey(appDevice);
+	return state.devices[0] ? deviceKey(state.devices[0]) : "";
 }
 
 function ensureSelection() {
 	let next = state.selectedDevice;
-	if (!next || !state.devices.some((d) => d.device === next)) next = pickDefaultDevice();
+	if (!next || !state.devices.some((d) => deviceKey(d) === next)) next = pickDefaultDevice();
 	const changed = next !== state.selectedDevice;
 	state.selectedDevice = next;
 	if (changed) rememberDevice(next);
@@ -127,7 +136,8 @@ function renderDevices() {
 	}
 	list.innerHTML = state.devices
 		.map((device) => {
-			const active = device.device === state.selectedDevice;
+			const key = deviceKey(device);
+			const active = key === state.selectedDevice;
 			const meta = [
 				device.client === "app"
 					? "手机 App"
@@ -140,7 +150,7 @@ function renderDevices() {
 				.filter(Boolean)
 				.join(" · ");
 			return `
-			<button type="button" class="device-item${active ? " active" : ""}" data-device="${escapeHtml(device.device)}" aria-pressed="${active ? "true" : "false"}">
+			<button type="button" class="device-item${active ? " active" : ""}" data-device="${escapeHtml(key)}" aria-pressed="${active ? "true" : "false"}">
 				<span class="device-name">${escapeHtml(device.device || "未知设备")}</span>
 				<span class="device-meta">${escapeHtml(meta)}</span>
 			</button>`;
@@ -183,7 +193,8 @@ function renderHistory() {
 	histFoot.classList.remove("hidden");
 	composeFoot.classList.add("hidden");
 
-	title.textContent = state.selectedDevice ? `${state.selectedDevice} 的剪贴板` : "剪贴板";
+	const selected = selectedDevice();
+	title.textContent = selected ? `${selected.device} 的剪贴板` : "剪贴板";
 	const countLabel = state.hasMore ? `已加载 ${state.items.length} 条记录` : `共 ${state.items.length} 条记录`;
 	meta.textContent = state.selectedDevice ? (canAdd ? countLabel : `${countLabel} · 仅查看`) : "";
 	$("#clearBtn").disabled = !state.selectedDevice;
@@ -237,7 +248,8 @@ async function fetchDevices() {
 
 async function refreshHistory({ quiet = false } = {}) {
 	const device = state.selectedDevice;
-	if (!device) {
+	const selected = selectedDevice();
+	if (!device || !selected) {
 		state.items = [];
 		state.hasMore = false;
 		state.loading = false;
@@ -248,7 +260,11 @@ async function refreshHistory({ quiet = false } = {}) {
 	const requestId = ++state.requestId;
 	state.loading = true;
 	try {
-		const history = await getHistory({ limit: 20, device });
+		const history = await getHistory({
+			limit: 20,
+			device: selected.device,
+			deviceId: selected.device_id,
+		});
 		if (requestId !== state.requestId || device !== state.selectedDevice) return;
 		state.items = history.items;
 		state.hasMore = history.hasMore;
@@ -302,15 +318,15 @@ function closeDeviceMenu() {
 
 function openDeviceMenu(event, deviceButton) {
 	event.preventDefault();
-	const name = deviceButton.dataset.device || "";
-	const device = state.devices.find((d) => d.device === name);
+	const key = deviceButton.dataset.device || "";
+	const device = state.devices.find((d) => deviceKey(d) === key);
 	if (!device) return;
-	state.menuDevice = name;
+	state.menuDevice = key;
 
 	const menu = $("#deviceMenu");
 	const removeBtn = menu.querySelector('[data-menu-action="remove-device"]');
 	const targets = removableSessions(device);
-	$("#deviceMenuTitle").textContent = name;
+	$("#deviceMenuTitle").textContent = device.device;
 	removeBtn.disabled = targets.length === 0;
 	removeBtn.title = targets.length === 0 ? "当前设备无法移除，请在账户菜单退出登录" : "";
 
@@ -324,7 +340,7 @@ function openDeviceMenu(event, deviceButton) {
 }
 
 async function removeCurrentDevice() {
-	const device = state.devices.find((d) => d.device === state.menuDevice);
+	const device = state.devices.find((d) => deviceKey(d) === state.menuDevice);
 	closeDeviceMenu();
 	if (!device) return;
 	const targets = removableSessions(device);
@@ -353,7 +369,7 @@ async function removeCurrentDevice() {
 			"success",
 		);
 		// 若移除的是当前查看的设备，重置选择避免停在已删除设备上
-		if (state.selectedDevice === device.device) {
+		if (state.selectedDevice === deviceKey(device)) {
 			state.selectedDevice = "";
 			rememberDevice("");
 			state.items = [];
@@ -405,12 +421,18 @@ function findItem(id) {
 
 async function loadMore() {
 	const device = state.selectedDevice;
-	if (!device || state.loading || !state.hasMore || state.items.length === 0) return;
+	const selected = selectedDevice();
+	if (!device || !selected || state.loading || !state.hasMore || state.items.length === 0) return;
 	state.loading = true;
 	renderHistory();
 	try {
 		const before = state.items[state.items.length - 1].id;
-		const result = await getHistory({ limit: 20, before, device });
+		const result = await getHistory({
+			limit: 20,
+			before,
+			device: selected.device,
+			deviceId: selected.device_id,
+		});
 		if (device !== state.selectedDevice) return;
 		state.items = state.items.concat(result.items);
 		state.hasMore = result.hasMore;
@@ -436,14 +458,14 @@ async function removeItem(id) {
 }
 
 async function clearAllItems() {
-	const device = state.selectedDevice;
-	if (!device) {
+	const selected = selectedDevice();
+	if (!selected) {
 		toast("请先在左侧选择设备", "error");
 		return;
 	}
-	if (!confirm(`确定清空设备「${device}」的全部剪贴板记录吗？此操作不可撤销。`)) return;
+	if (!confirm(`确定清空设备「${selected.device}」的全部剪贴板记录吗？此操作不可撤销。`)) return;
 	try {
-		const result = await clearClips(device);
+		const result = await clearClips(selected.device, selected.device_id);
 		toast(`已清空 ${result.deleted} 条记录`, "success");
 		await refreshHistory({ quiet: true });
 	} catch (error) {
@@ -485,17 +507,33 @@ function exitCompose() {
 // 推送本机内容（新建保存 / 读取剪贴板 / Ctrl+V 粘贴共用）：
 // 推送后刷新设备列表并切到网页端设备，立即看到新记录
 async function pushLocalContent(content) {
+	const cur = currentDevice();
 	const device = currentDeviceName();
-	const result = await pushClipboard({ content, source: "web", device });
+	const result = await pushClipboard({
+		content,
+		source: "web",
+		device,
+		deviceId: cur?.device_id || undefined,
+	});
 	// 内容重复时定位到已有记录所属设备，而不是当前设备
-	const targetDevice = result.duplicate && result.item?.device ? result.item.device : device;
+	const targetItem = result.duplicate ? result.item : null;
 	await fetchDevices();
-	if (state.devices.some((d) => d.device === targetDevice) && targetDevice !== state.selectedDevice) {
-		state.selectedDevice = targetDevice;
+	let targetKey = "";
+	if (targetItem) {
+		if (targetItem.device_id) {
+			const matched = state.devices.find((d) => d.device_id === targetItem.device_id);
+			if (matched) targetKey = deviceKey(matched);
+		} else {
+			const matched = state.devices.find((d) => d.device === targetItem.device);
+			if (matched) targetKey = deviceKey(matched);
+		}
+	}
+	if (targetKey && targetKey !== state.selectedDevice) {
+		state.selectedDevice = targetKey;
 		state.requestId += 1;
 		state.items = [];
 		state.hasMore = false;
-		rememberDevice(targetDevice);
+		rememberDevice(targetKey);
 	}
 	await refreshHistory({ quiet: true });
 	renderDevices();
@@ -699,6 +737,12 @@ async function boot() {
 	}
 
 	loadConfig();
+	// 进入页面后向服务端认证本机设备 ID，确保当前会话绑定到该设备
+	try {
+		await registerDevice();
+	} catch {
+		/* 失败不阻塞页面加载，后续设备列表仍可用 */
+	}
 	if (await fetchDevices()) {
 		ensureSelection();
 		render();

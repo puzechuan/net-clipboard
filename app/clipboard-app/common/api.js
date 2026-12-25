@@ -28,15 +28,16 @@ export function openAccessibilitySettings() {
 	// #endif
 }
 
-// 把服务地址、会话 token、设备名与长度上限同步给原生侧，供无障碍服务在后台直接上传
-export function setSyncConfig(server, token, device, maxLength) {
+// 把服务地址、会话 token、设备名、长度上限与设备 ID 同步给原生侧，供无障碍服务在后台直接上传
+export function setSyncConfig(server, token, device, maxLength, deviceId) {
 	// #ifdef APP-ANDROID
 	try {
 		ClipboardCapture.setSyncConfig(
 			String(server || ""),
 			String(token || ""),
 			String(device || ""),
-			String(maxLength || "")
+			String(maxLength || ""),
+			String(deviceId || "")
 		);
 	} catch (e) {}
 	// #endif
@@ -158,8 +159,32 @@ export function getDeviceName() {
 	return "Android 设备";
 }
 
+// ===== 设备 ID：首次启动生成 UUID 并持久化，用于服务端区分同名设备 =====
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+function createUuid() {
+	let hex = "";
+	for (let i = 0; i < 32; i++) {
+		if (i === 12) hex += "4";
+		else if (i === 16) hex += ((Math.random() * 4) | 8).toString(16);
+		else hex += ((Math.random() * 16) | 0).toString(16);
+	}
+	return hex.slice(0, 8) + "-" + hex.slice(8, 12) + "-" + hex.slice(12, 16) + "-" + hex.slice(16, 20) + "-" + hex.slice(20);
+}
+
+function ensureDeviceId(value) {
+	const id = String(value || "").trim().toLowerCase();
+	return UUID_PATTERN.test(id) ? id : createUuid();
+}
+
+export function regenerateDeviceId() {
+	const next = createUuid();
+	updateSettings({ deviceId: next });
+	return next;
+}
+
 function defaultSettings() {
-	return { server: "", device: getDeviceName(), token: "", username: "", autoCapture: true, backgroundCapture: false, backgroundCaptureExplicitOff: false, keepAlive: true, remoteWrite: true };
+	return { server: "", device: getDeviceName(), deviceId: createUuid(), token: "", username: "", autoCapture: true, backgroundCapture: false, backgroundCaptureExplicitOff: false, keepAlive: true, remoteWrite: true };
 }
 
 export function getSettings() {
@@ -167,9 +192,16 @@ export function getSettings() {
 		const raw = uni.getStorageSync(SETTINGS_KEY);
 		if (raw) {
 			const parsed = JSON.parse(raw);
+			const normalizedDeviceId = ensureDeviceId(parsed.deviceId);
+			if (normalizedDeviceId !== parsed.deviceId) {
+				// 首次升级/新安装：生成并写回设备 ID
+				parsed.deviceId = normalizedDeviceId;
+				uni.setStorageSync(SETTINGS_KEY, JSON.stringify(parsed));
+			}
 			return {
 				server: String(parsed.server || "").replace(/\/+$/, ""),
 				device: String(parsed.device || "") || getDeviceName(),
+				deviceId: normalizedDeviceId,
 				token: String(parsed.token || ""),
 				username: String(parsed.username || ""),
 				autoCapture: parsed.autoCapture !== false,
@@ -268,25 +300,53 @@ function request(path, options) {
 	});
 }
 
-export function login(username, password) {
-	const settings = getSettings();
-	return request("/api/login", {
-		method: "POST",
-		data: { username: username, password: password, device: settings.device || getDeviceName() },
+function isDeviceConflict(res) {
+	return !!res && !res.ok && res.status === 409 && res.data && res.data.code === "DEVICE_ID_CONFLICT";
+}
+
+// 登录/注册携带设备 ID；设备 ID 被其他账号占用时重新生成并重试一次
+function authRequest(path, buildData) {
+	const send = () => request(path, { method: "POST", data: buildData(getSettings()) });
+	return send().then((res) => {
+		if (!isDeviceConflict(res)) return res;
+		regenerateDeviceId();
+		return send();
 	});
 }
 
+export function login(username, password) {
+	return authRequest("/api/login", (settings) => ({
+		username: username,
+		password: password,
+		device: settings.device || getDeviceName(),
+		deviceId: settings.deviceId,
+	}));
+}
+
 export function register(username, email, code, password) {
-	const settings = getSettings();
-	return request("/api/register", {
-		method: "POST",
-		data: {
-			username: username,
-			email: email,
-			code: code,
-			password: password,
-			device: settings.device || getDeviceName(),
-		},
+	return authRequest("/api/register", (settings) => ({
+		username: username,
+		email: email,
+		code: code,
+		password: password,
+		device: settings.device || getDeviceName(),
+		deviceId: settings.deviceId,
+	}));
+}
+
+// 启动/登录后向服务端认证本机设备 ID 并绑定当前会话；跨账号占用时重新生成并重试一次
+export function registerDevice() {
+	const send = () => {
+		const settings = getSettings();
+		return request("/api/device/register", {
+			method: "POST",
+			data: { deviceId: settings.deviceId, device: settings.device || getDeviceName() },
+		});
+	};
+	return send().then((res) => {
+		if (!isDeviceConflict(res)) return res;
+		regenerateDeviceId();
+		return send();
 	});
 }
 
@@ -416,6 +476,7 @@ export function pushClipboard(content, contentType, clientId) {
 			contentType: contentType || "text/plain",
 			source: "phone",
 			device: settings.device || getDeviceName(),
+			deviceId: settings.deviceId,
 			clientId: clientId || undefined,
 		},
 	});
@@ -426,10 +487,11 @@ export function getLatest(after) {
 	return request("/api/clipboard" + query);
 }
 
-export function getHistory(limit, before, device) {
+export function getHistory(limit, before, device, deviceId) {
 	const size = limit || 20;
 	let query = "?limit=" + size + (before ? "&before=" + before : "");
-	if (device) query += "&device=" + encodeURIComponent(device);
+	if (deviceId) query += "&deviceId=" + encodeURIComponent(deviceId);
+	else if (device) query += "&device=" + encodeURIComponent(device);
 	return request("/api/clipboard/history" + query);
 }
 
@@ -442,9 +504,11 @@ export function deleteItem(id) {
 	return request("/api/clipboard?id=" + id, { method: "DELETE" });
 }
 
-// 传 device 时只清空该设备的记录；不传则清空当前账号全部记录
-export function clearAll(device) {
-	const query = device ? "?device=" + encodeURIComponent(device) : "";
+// 传 deviceId/device 时只清空对应设备的记录；都不传则清空当前账号全部记录
+export function clearAll(device, deviceId) {
+	let query = "";
+	if (deviceId) query = "?deviceId=" + encodeURIComponent(deviceId);
+	else if (device) query = "?device=" + encodeURIComponent(device);
 	return request("/api/clipboard" + query, { method: "DELETE" });
 }
 

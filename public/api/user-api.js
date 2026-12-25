@@ -1,4 +1,5 @@
 import { request } from "./request.js";
+import { getDeviceId, isDeviceConflict, regenerateDeviceId } from "./device-id.js";
 
 // 用户服务：系统初始化、邮箱验证码、注册、登录、会话查询、退出、改密
 
@@ -6,11 +7,23 @@ export function getInitStatus() {
 	return request("/api/init/status");
 }
 
+// 请求携带本机设备 ID；若该 ID 已被其他账号占用（409），重新生成后重试一次
+async function withDeviceId(buildRequest) {
+	try {
+		return await buildRequest(getDeviceId());
+	} catch (error) {
+		if (!isDeviceConflict(error)) throw error;
+		return buildRequest(regenerateDeviceId());
+	}
+}
+
 export function initAdmin({ username, password, initKey }) {
-	return request("/api/init", {
-		method: "POST",
-		body: { username, password, initKey },
-	});
+	return withDeviceId((deviceId) =>
+		request("/api/init", {
+			method: "POST",
+			body: { username, password, initKey, deviceId },
+		}),
+	);
 }
 
 export function sendEmailCode({ email, purpose = "register" }) {
@@ -21,17 +34,31 @@ export function sendEmailCode({ email, purpose = "register" }) {
 }
 
 export function register({ username, email, code, password }) {
-	return request("/api/register", {
-		method: "POST",
-		body: { username, email, code, password },
-	});
+	return withDeviceId((deviceId) =>
+		request("/api/register", {
+			method: "POST",
+			body: { username, email, code, password, deviceId },
+		}),
+	);
 }
 
 export function login({ username, password }) {
-	return request("/api/login", {
-		method: "POST",
-		body: { username, password },
-	});
+	return withDeviceId((deviceId) =>
+		request("/api/login", {
+			method: "POST",
+			body: { username, password, deviceId },
+		}),
+	);
+}
+
+// 启动/进入页面后向服务端认证本机设备 ID，并绑定当前会话
+export function registerDevice() {
+	return withDeviceId((deviceId) =>
+		request("/api/device/register", {
+			method: "POST",
+			body: { deviceId },
+		}),
+	);
 }
 
 export function getMe() {

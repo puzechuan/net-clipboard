@@ -22,6 +22,7 @@ SOURCES += \
 HEADERS += \
     src/ClipItem.h \
     src/AccountDialog.h \
+    src/AppDialog.h \
     src/AppSettings.h \
     src/ApiClient.h \
     src/ClipboardSync.h \

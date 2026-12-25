@@ -2,13 +2,13 @@
 	<view class="page">
 		<view v-if="loggedIn" class="device-filter">
 			<view class="filter-row" @click="toggleDropdown">
-				<text class="filter-label">{{ deviceOptions[deviceIndex] || "全部设备" }}</text>
+				<text class="filter-label">{{ currentOption.label }}</text>
 				<text class="filter-arrow">{{ dropdownOpen ? "▴" : "▾" }}</text>
 			</view>
 			<scroll-view v-if="dropdownOpen" direction="vertical" class="filter-options" :style="{ height: optionsHeight + 'px' }">
-				<view v-for="(opt, idx) in deviceOptions" :key="opt"
+				<view v-for="(opt, idx) in deviceOptions" :key="opt.key"
 				 :class="idx === deviceIndex ? 'filter-option-on' : 'filter-option'" @click="selectDevice(idx)">
-					<text :class="idx === deviceIndex ? 'filter-option-text-on' : 'filter-option-text'">{{ opt }}</text>
+					<text :class="idx === deviceIndex ? 'filter-option-text-on' : 'filter-option-text'">{{ opt.label }}</text>
 				</view>
 			</scroll-view>
 		</view>
@@ -68,10 +68,24 @@
 	const deviceIndex = ref(0);
 	const dropdownOpen = ref(false);
 
-	const deviceOptions = computed(() => ["全部设备"].concat(devices.value.map((d) => d.device)));
+	// 每个选项携带设备 ID（旧会话无 ID 时回退设备名），同名设备互不混淆
+	const deviceOptions = computed(() => {
+		const list = [{ key: "", label: "全部设备", device: "", deviceId: "" }];
+		for (const d of devices.value) {
+			list.push({
+				key: d.device_id ? "id:" + d.device_id : "name:" + (d.device || ""),
+				label: d.device || "未知设备",
+				device: d.device || "",
+				deviceId: d.device_id || "",
+			});
+		}
+		return list;
+	});
 	// 选项最多露出 6 行，更多内部滚动
 	const optionsHeight = computed(() => Math.min(deviceOptions.value.length, 6) * 44);
-	const selectedDevice = computed(() => (deviceIndex.value > 0 ? deviceOptions.value[deviceIndex.value] || "" : ""));
+	const currentOption = computed(() => deviceOptions.value[deviceIndex.value] || { key: "", label: "全部设备", device: "", deviceId: "" });
+	const selectedDevice = computed(() => currentOption.value.device);
+	const selectedDeviceId = computed(() => currentOption.value.deviceId);
 
 	function toggleDropdown() {
 		dropdownOpen.value = !dropdownOpen.value;
@@ -85,13 +99,13 @@
 	}
 
 	async function loadDevices() {
-		const prev = selectedDevice.value;
+		const prevKey = currentOption.value.key;
 		const res = await getDevices();
 		if (res.ok && res.data) {
 			devices.value = res.data.devices || [];
-			if (prev) {
-				const idx = devices.value.findIndex((d) => d.device === prev);
-				deviceIndex.value = idx >= 0 ? idx + 1 : 0;
+			if (prevKey) {
+				const idx = deviceOptions.value.findIndex((opt) => opt.key === prevKey);
+				deviceIndex.value = idx >= 0 ? idx : 0;
 			}
 		}
 	}
@@ -113,7 +127,7 @@
 		loading.value = true;
 		const lastItem = items.value.length > 0 ? items.value[items.value.length - 1] : null;
 		const before = reset || !lastItem ? undefined : lastItem.id;
-		const res = await getHistory(20, before, selectedDevice.value);
+		const res = await getHistory(20, before, selectedDevice.value, selectedDeviceId.value);
 		loading.value = false;
 		if (res.ok && res.data) {
 			items.value = reset ? res.data.items : items.value.concat(res.data.items);
@@ -173,7 +187,7 @@
 				: "确定清空所有历史记录吗？此操作不可撤销。",
 			success: async (r) => {
 				if (!r.confirm) return;
-				const res = await clearAll(device);
+				const res = await clearAll(device, selectedDeviceId.value);
 				if (res.ok) {
 					items.value = [];
 					hasMore.value = false;

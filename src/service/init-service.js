@@ -7,7 +7,7 @@ import {
 	hashSecret,
 	sha256Hex,
 } from "../crypto.js";
-import { fail, nowSeconds, publicUser, readJson } from "../honoApp/http.js";
+import { fail, failFromError, nowSeconds, publicUser, readJson } from "../honoApp/http.js";
 import { signIn } from "../honoApp/security.js";
 import { isInitialized } from "./init-state.js";
 
@@ -88,7 +88,12 @@ export function registerInitService(api) {
 			(await env.DB.prepare("SELECT id FROM users WHERE username = ?").bind(username).first())?.id;
 		if (!userId) return fail(c, 500, "创建管理员失败");
 
-		const token = await signIn(c, userId, { device: body.device });
+		let token;
+		try {
+			token = await signIn(c, userId, { device: body.device, deviceId: body.deviceId });
+		} catch (error) {
+			return failFromError(c, error);
+		}
 		const user = { id: userId, username, email: null, created_at: createdAt, is_admin: true };
 		const payload = { user: publicUser(user) };
 		if ((c.req.header("x-client") ?? "").toLowerCase() === "app") payload.token = token;

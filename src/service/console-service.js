@@ -48,16 +48,29 @@ function parseId(value) {
 	return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 
-// 移除设备后连带清理其剪贴板记录：仅当该用户名下同名设备已无活跃会话时才删除。
-// device IS ? 兼容 NULL 设备名；须与删除会话的语句放在同一 batch 中、排在其后执行。
-function purgeDeviceClipboard(db, userId, device) {
+// 移除设备后连带清理其剪贴板记录：仅当该设备已无活跃会话时才删除。
+// 有 device_id 的设备按 device_id 精确清理（同名不同设备互不影响）；旧会话无 device_id 时回退按设备名。
+// 须与删除会话的语句放在同一 batch 中、排在其后执行。
+function purgeDeviceClipboard(db, userId, device, deviceId = null) {
 	const now = nowSeconds();
+	if (deviceId) {
+		return db
+			.prepare(
+				`DELETE FROM clipboard WHERE user_id = ? AND device_id = ?
+				 AND NOT EXISTS (
+				   SELECT 1 FROM sessions s
+				   WHERE s.user_id = ? AND s.device_id = ? AND s.expires_at > ?
+				     AND COALESCE(s.last_active_at, s.created_at) > ?
+				 )`,
+			)
+			.bind(userId, deviceId, userId, deviceId, now, now - SESSION_MAX_AGE);
+	}
 	return db
 		.prepare(
-			`DELETE FROM clipboard WHERE user_id = ? AND device IS ?
+			`DELETE FROM clipboard WHERE user_id = ? AND device IS ? AND device_id IS NULL
 			 AND NOT EXISTS (
 			   SELECT 1 FROM sessions s
-			   WHERE s.user_id = ? AND s.device IS ? AND s.expires_at > ?
+			   WHERE s.user_id = ? AND s.device IS ? AND s.device_id IS NULL AND s.expires_at > ?
 			     AND COALESCE(s.last_active_at, s.created_at) > ?
 			 )`,
 		)
@@ -89,7 +102,7 @@ export function registerConsoleService(api) {
 
 		const { results } = await c.env.DB.prepare(
 			`SELECT substr(s.token_hash, 1, ${SESSION_ID_LENGTH}) AS id,
-			        s.user_id, u.username, s.client, s.device, s.ip,
+			        s.user_id, u.username, s.client, s.device, s.device_id, s.ip,
 			        s.created_at, s.expires_at, s.last_active_at
 			 FROM sessions s JOIN users u ON u.id = s.user_id
 			 ${where}
@@ -107,6 +120,7 @@ export function registerConsoleService(api) {
 			device:
 				row.device ||
 				(row.client === "app" ? "手机 App" : row.client === "desktop" ? "Windows 桌面端" : "浏览器"),
+			device_id: row.device_id ?? null,
 			ip: row.ip ?? null,
 			created_at: row.created_at,
 			expires_at: row.expires_at,
@@ -126,15 +140,17 @@ export function registerConsoleService(api) {
 		const scope = me.is_admin ? "token_hash != ?" : "user_id = ? AND token_hash != ?";
 		const scopeParams = me.is_admin ? [currentHash] : [me.id, currentHash];
 
-		// 先记下将被移除的（用户, 设备）组合，删会话后逐设备清理剪贴板记录
+		// 先记下将被移除的（用户, 设备/设备ID）组合，删会话后逐设备清理剪贴板记录
 		const { results: targets } = await c.env.DB.prepare(
-			`SELECT DISTINCT user_id, device FROM sessions WHERE ${scope}`,
+			`SELECT DISTINCT user_id, device, device_id FROM sessions WHERE ${scope}`,
 		)
 			.bind(...scopeParams)
 			.all();
 		const results = await c.env.DB.batch([
 			c.env.DB.prepare(`DELETE FROM sessions WHERE ${scope}`).bind(...scopeParams),
-			...(targets || []).map((t) => purgeDeviceClipboard(c.env.DB, t.user_id, t.device)),
+			...(targets || []).map((t) =>
+				purgeDeviceClipboard(c.env.DB, t.user_id, t.device, t.device_id ?? null),
+			),
 		]);
 		const clipboardDeleted = results
 			.slice(1)
@@ -157,12 +173,12 @@ export function registerConsoleService(api) {
 
 		const target = me.is_admin
 			? await c.env.DB.prepare(
-					"SELECT user_id, device FROM sessions WHERE substr(token_hash, 1, ?) = ?",
+					"SELECT user_id, device, device_id FROM sessions WHERE substr(token_hash, 1, ?) = ?",
 				)
 					.bind(SESSION_ID_LENGTH, sessionId)
 					.first()
 			: await c.env.DB.prepare(
-					"SELECT user_id, device FROM sessions WHERE user_id = ? AND substr(token_hash, 1, ?) = ?",
+					"SELECT user_id, device, device_id FROM sessions WHERE user_id = ? AND substr(token_hash, 1, ?) = ?",
 				)
 					.bind(me.id, SESSION_ID_LENGTH, sessionId)
 					.first();
@@ -177,7 +193,7 @@ export function registerConsoleService(api) {
 					.bind(me.id, SESSION_ID_LENGTH, sessionId);
 		const [result, purged] = await c.env.DB.batch([
 			deleteSession,
-			purgeDeviceClipboard(c.env.DB, target.user_id, target.device),
+			purgeDeviceClipboard(c.env.DB, target.user_id, target.device, target.device_id ?? null),
 		]);
 
 		const current = String(c.get("sessionHash") || "").slice(0, SESSION_ID_LENGTH) === sessionId;
@@ -275,6 +291,7 @@ export function registerConsoleService(api) {
 		const statements = [
 			c.env.DB.prepare("DELETE FROM clipboard WHERE user_id = ?").bind(id),
 			c.env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(id),
+			c.env.DB.prepare("DELETE FROM devices WHERE user_id = ?").bind(id),
 			c.env.DB.prepare("DELETE FROM users WHERE id = ?").bind(id),
 		];
 		if (target.email) {

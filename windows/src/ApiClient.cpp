@@ -85,23 +85,33 @@ void ApiClient::getConfig(Callback cb) {
 	request(QStringLiteral("GET"), QStringLiteral("/api/config"), {}, {}, cb);
 }
 
-void ApiClient::login(const QString &username, const QString &password, const QString &device,
-					  Callback cb) {
-	request(QStringLiteral("POST"), QStringLiteral("/api/login"), {},
-			jsonBytes({{QStringLiteral("username"), username},
-					  {QStringLiteral("password"), password},
+void ApiClient::registerDevice(const QString &deviceId, const QString &device, Callback cb) {
+	request(QStringLiteral("POST"), QStringLiteral("/api/device/register"), {},
+			jsonBytes({{QStringLiteral("deviceId"), deviceId},
 					  {QStringLiteral("device"), device}}),
 			cb);
 }
 
+void ApiClient::login(const QString &username, const QString &password, const QString &device,
+					  const QString &deviceId, Callback cb) {
+	request(QStringLiteral("POST"), QStringLiteral("/api/login"), {},
+			jsonBytes({{QStringLiteral("username"), username},
+					  {QStringLiteral("password"), password},
+					  {QStringLiteral("device"), device},
+					  {QStringLiteral("deviceId"), deviceId}}),
+			cb);
+}
+
 void ApiClient::registerAccount(const QString &username, const QString &email, const QString &code,
-								const QString &password, const QString &device, Callback cb) {
+								const QString &password, const QString &device, const QString &deviceId,
+								Callback cb) {
 	request(QStringLiteral("POST"), QStringLiteral("/api/register"), {},
 			jsonBytes({{QStringLiteral("username"), username},
 					  {QStringLiteral("email"), email},
 					  {QStringLiteral("code"), code},
 					  {QStringLiteral("password"), password},
-					  {QStringLiteral("device"), device}}),
+					  {QStringLiteral("device"), device},
+					  {QStringLiteral("deviceId"), deviceId}}),
 			cb);
 }
 
@@ -184,22 +194,25 @@ void ApiClient::getLatest(qint64 after, Callback cb) {
 	request(QStringLiteral("GET"), QStringLiteral("/api/clipboard"), query, {}, cb);
 }
 
-void ApiClient::getHistory(int limit, qint64 before, const QString &device, const QString &q, Callback cb) {
+void ApiClient::getHistory(int limit, qint64 before, const QString &device, const QString &deviceId,
+						   const QString &q, Callback cb) {
 	QUrlQuery query;
 	query.addQueryItem(QStringLiteral("limit"), QString::number(limit));
 	if (before > 0) query.addQueryItem(QStringLiteral("before"), QString::number(before));
-	if (!device.isEmpty()) query.addQueryItem(QStringLiteral("device"), device);
+	if (!deviceId.isEmpty()) query.addQueryItem(QStringLiteral("deviceId"), deviceId);
+	else if (!device.isEmpty()) query.addQueryItem(QStringLiteral("device"), device);
 	if (!q.isEmpty()) query.addQueryItem(QStringLiteral("q"), q);
 	request(QStringLiteral("GET"), QStringLiteral("/api/clipboard/history"), query, {}, cb);
 }
 
-void ApiClient::pushClip(const QString &content, const QString &device, const QString &clientId,
-						 Callback cb) {
+void ApiClient::pushClip(const QString &content, const QString &device, const QString &deviceId,
+						 const QString &clientId, Callback cb) {
 	std::vector<std::pair<QString, QString>> fields{
 		{QStringLiteral("content"), content},
 		{QStringLiteral("contentType"), QStringLiteral("text/plain")},
 		{QStringLiteral("source"), QStringLiteral("desktop")}};
 	if (!device.isEmpty()) fields.push_back({QStringLiteral("device"), device});
+	if (!deviceId.isEmpty()) fields.push_back({QStringLiteral("deviceId"), deviceId});
 	if (!clientId.isEmpty()) fields.push_back({QStringLiteral("clientId"), clientId});
 	QJsonObject body;
 	for (const auto &field : fields) body.insert(field.first, field.second);
@@ -207,9 +220,10 @@ void ApiClient::pushClip(const QString &content, const QString &device, const QS
 			QJsonDocument(body).toJson(QJsonDocument::Compact), cb);
 }
 
-void ApiClient::deleteClip(qint64 id, const QString &device, Callback cb) {
+void ApiClient::deleteClip(qint64 id, const QString &device, const QString &deviceId, Callback cb) {
 	QUrlQuery query;
 	if (id > 0) query.addQueryItem(QStringLiteral("id"), QString::number(id));
+	else if (!deviceId.isEmpty()) query.addQueryItem(QStringLiteral("deviceId"), deviceId);
 	else if (!device.isEmpty()) query.addQueryItem(QStringLiteral("device"), device);
 	request(QStringLiteral("DELETE"), QStringLiteral("/api/clipboard"), query, {}, cb);
 }

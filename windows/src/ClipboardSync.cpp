@@ -116,7 +116,7 @@ void ClipboardSync::doPush(const QString &text) {
 	m_pushing = true;
 	emit statusChanged(QStringLiteral("正在上传…"));
 	const QString clientId = QUuid::createUuid().toString(QUuid::WithoutBraces);
-	m_api->pushClip(text, AppSettings::instance().deviceName(), clientId,
+	m_api->pushClip(text, AppSettings::instance().deviceName(), AppSettings::instance().deviceId(), clientId,
 					[this, text](const ApiClient::Result &result) {
 						m_pushing = false;
 						if (!result.ok) {
