@@ -184,7 +184,8 @@ describe("公开接口与页面策略", () => {
 
 		const login = await SELF.fetch("http://example.com/login");
 		expect(login.status).toBe(200);
-		expect(await login.text()).toContain("登录");
+		const loginHtml = await login.text();
+		expect(loginHtml).toContain("登录");
 
 		const registerPage = await SELF.fetch("http://example.com/register");
 		expect(registerPage.status).toBe(200);
@@ -192,6 +193,21 @@ describe("公开接口与页面策略", () => {
 		const resetPage = await SELF.fetch("http://example.com/reset");
 		expect(resetPage.status).toBe(200);
 		expect(await resetPage.text()).toContain("找回密码");
+
+		// 下载页无需登录即可访问，且包含各平台安装包链接
+		const download = await SELF.fetch("http://example.com/download");
+		expect(download.status).toBe(200);
+		const downloadHtml = await download.text();
+		for (const file of [
+			"clipboard_arm64.apk",
+			"clipboard_arm32.apk",
+			"clipboard_x86.apk",
+			"ZETAIClipboard-Setup.exe",
+		]) {
+			expect(downloadHtml).toContain(`/releases/download/v1.0.0/${file}`);
+		}
+		// 登录页提供下载页入口
+		expect(loginHtml).toContain('href="/download"');
 	});
 
 	it("静态资源白名单放行脚本样式，其余路径 404", async () => {

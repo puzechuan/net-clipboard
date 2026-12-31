@@ -47,6 +47,9 @@ export const PAGE_ASSETS = new Map([
 	["/reset.html", "/html/reset.html"],
 	["/init", "/html/init.html"],
 	["/init.html", "/html/init.html"],
+	// 客户端下载页：无需登录即可访问
+	["/download", "/html/download.html"],
+	["/download.html", "/html/download.html"],
 ]);
 
 const INDEX_PAGE_ASSET = "/html/index.html";
