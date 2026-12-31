@@ -91,15 +91,6 @@
 }
 .download-list .btn { flex: 0 0 auto; min-width: 76px; }
 
-.download-foot {
-	margin: 18px 0 0;
-	text-align: center;
-	font-size: 13px;
-	color: rgba(255, 255, 255, 0.9);
-	text-shadow: 0 1px 8px rgba(0, 0, 0, 0.28);
-}
-.download-foot .link { color: #fff; border-bottom-color: rgba(255, 255, 255, 0.7); }
-
 @media (max-width: 640px) {
 	.download-page .download-wrap { margin: 26px auto; }
 	.download-head h1 { font-size: 24px; }

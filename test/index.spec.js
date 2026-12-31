@@ -206,6 +206,17 @@ describe("公开接口与页面策略", () => {
 		]) {
 			expect(downloadHtml).toContain(`/releases/download/v1.0.0/${file}`);
 		}
+		// 下载页按地区选择下载源：国内 Gitee，海外 GitHub，且不再提示来源
+		const cnDownload = await SELF.fetch("http://example.com/download", { cf: { country: "CN" } });
+		const cnHtml = await cnDownload.text();
+		expect(cnHtml).toContain("https://gitee.com/kiopu/net-clipboard/releases/download/v1.0.0/clipboard_arm64.apk");
+		expect(cnHtml).not.toContain("github.com/puzechuan/net-clipboard/releases");
+		const usDownload = await SELF.fetch("http://example.com/download", { cf: { country: "US" } });
+		const usHtml = await usDownload.text();
+		expect(usHtml).toContain("https://github.com/puzechuan/net-clipboard/releases/download/v1.0.0/clipboard_arm64.apk");
+		expect(usHtml).toContain("https://github.com/puzechuan/net-clipboard/releases/download/v1.0.0/ZETAIClipboard-Setup.exe");
+		expect(usHtml).not.toContain("gitee.com");
+
 		// 登录页提供下载页入口
 		expect(loginHtml).toContain('href="/download"');
 	});

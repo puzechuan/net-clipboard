@@ -55,6 +55,11 @@ export const PAGE_ASSETS = new Map([
 const INDEX_PAGE_ASSET = "/html/index.html";
 const CONSOLE_PAGE_ASSET = "/html/console.html";
 const INIT_PAGE_ASSET = "/html/init.html";
+const DOWNLOAD_PAGE_ASSET = "/html/download.html";
+// 下载页的安装包来源：国内用 Gitee，海外用 GitHub；模板内用占位符，由 Worker 按访问地区替换
+const DOWNLOAD_BASE_PLACEHOLDER = "__DOWNLOAD_BASE__";
+const DOWNLOAD_BASE_GITEE = "https://gitee.com/kiopu/net-clipboard/releases/download/v1.0.0";
+const DOWNLOAD_BASE_GITHUB = "https://github.com/puzechuan/net-clipboard/releases/download/v1.0.0";
 // 需要登录才能访问的页面
 const PROTECTED_PAGES = new Set([INDEX_PAGE_ASSET, CONSOLE_PAGE_ASSET]);
 
@@ -342,10 +347,25 @@ function serveAsset(c, assetPath) {
 	const url = new URL(c.req.url);
 	url.pathname = assetPath;
 	url.search = "";
-	return c.env.ASSETS.fetch(
-		new Request(url.toString(), {
-			method: c.req.method,
-			headers: c.req.raw.headers,
-		}),
-	);
+	const assetRequest = new Request(url.toString(), {
+		method: c.req.method,
+		headers: c.req.raw.headers,
+	});
+	// 下载页按访问地区替换下载源：中国大陆走 Gitee，其他地区走 GitHub；无法判断时回退 Gitee
+	if (assetPath === DOWNLOAD_PAGE_ASSET) {
+		return c.env.ASSETS.fetch(assetRequest).then(async (assetResponse) => {
+			const html = await assetResponse.text();
+			const country = c.req.raw.cf?.country;
+			const base = country && country !== "CN" ? DOWNLOAD_BASE_GITHUB : DOWNLOAD_BASE_GITEE;
+			const body = html.split(DOWNLOAD_BASE_PLACEHOLDER).join(base);
+			return new Response(c.req.method === "HEAD" ? null : body, {
+				status: assetResponse.status,
+				headers: {
+					"content-type": "text/html; charset=utf-8",
+					"cache-control": "no-store",
+				},
+			});
+		});
+	}
+	return c.env.ASSETS.fetch(assetRequest);
 }
