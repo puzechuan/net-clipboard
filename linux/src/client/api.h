@@ -15,8 +15,8 @@ struct ApiResult {
 	bool ok() const { return status >= 200 && status < 300; }
 };
 
-// Cloudflare 服务端 API 客户端（HTTP / HTTPS，使用 libcurl）。
-// 与 Windows 桌面端一致使用 X-Client: desktop 与 Bearer token 鉴权。
+// 通过系统 curl 访问 Cloudflare 服务端 API（HTTP / HTTPS）。
+// 以 X-Client: linux 标识 Linux 客户端，登录后用 Authorization: Bearer <token> 鉴权。
 class ApiClient {
 public:
 	ApiClient(std::string server, std::string token = "");

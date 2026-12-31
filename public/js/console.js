@@ -85,7 +85,9 @@ function renderSessions() {
 					? "App"
 					: session.client === "desktop"
 						? "Windows 桌面端"
-						: "网页端";
+						: session.client === "linux"
+							? "Linux 客户端"
+							: "网页端";
 			const tags = [
 				isAdmin && session.username
 					? `<span class="tag">${escapeHtml(session.username)}</span>`

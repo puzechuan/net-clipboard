@@ -143,7 +143,9 @@ function renderDevices() {
 					? "手机 App"
 					: device.client === "desktop"
 						? "Windows 桌面端"
-						: "网页端",
+						: device.client === "linux"
+							? "Linux 客户端"
+							: "网页端",
 				device.current ? "当前设备" : "",
 				`最近登录 ${relativeTime(device.last_login_at)}`,
 			]

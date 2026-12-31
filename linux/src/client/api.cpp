@@ -90,7 +90,7 @@ ApiResult ApiClient::request(const std::string& method, const std::string& path,
 		"curl", "-sS", "--max-time", "20", "--connect-timeout", "10",
 		"-L", "--max-redirs", "3", "-o", tmp_path, "-w", "%{http_code}",
 		"-X", method,
-		"-H", "X-Client: desktop",
+		"-H", "X-Client: linux",
 		"-H", "Accept: application/json",
 		"-H", "User-Agent: net-clipboard-linux/1.1.0",
 	};
@@ -210,7 +210,7 @@ ApiResult ApiClient::push(const std::string& content, const std::string& device,
 	Json body = Json::object();
 	body.set("content", Json::string(content));
 	body.set("contentType", Json::string("text/plain"));
-	body.set("source", Json::string("desktop"));
+	body.set("source", Json::string("linux"));
 	if (!device.empty()) body.set("device", Json::string(device));
 	if (!device_id.empty()) body.set("deviceId", Json::string(device_id));
 	if (!client_id.empty()) body.set("clientId", Json::string(client_id));

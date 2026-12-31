@@ -162,6 +162,7 @@ function detectClient(request) {
 	const client = (request.headers.get("x-client") ?? "").toLowerCase();
 	if (client === "app") return "app";
 	if (client === "desktop") return "desktop";
+	if (client === "linux") return "linux";
 	return "web";
 }
 
@@ -214,7 +215,9 @@ export async function signIn(c, userId, options = {}) {
 			? "手机 App"
 			: client === "desktop"
 				? "Windows 桌面端"
-				: summarizeUserAgent(userAgent) || "浏览器");
+				: client === "linux"
+					? "Linux 客户端"
+					: summarizeUserAgent(userAgent) || "浏览器");
 
 	let deviceId = null;
 	if (options.deviceId !== undefined && options.deviceId !== null && options.deviceId !== "") {

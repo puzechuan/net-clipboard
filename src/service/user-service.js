@@ -33,11 +33,11 @@ function validPassword(value) {
 	return typeof value === "string" && value.length >= 8 && value.length <= 128;
 }
 
-// 手机 App / 桌面端登录时在请求头带 X-Client: app 或 desktop，响应体额外返回会话 token；
-// 网页端只依赖 Set-Cookie，不在响应体暴露 token。
+// 手机 App / Windows 桌面端 / Linux 客户端登录时在请求头带 X-Client: app、desktop 或 linux，
+// 响应体额外返回会话 token；网页端只依赖 Set-Cookie，不在响应体暴露 token。
 function wantsToken(c) {
 	const client = (c.req.header("x-client") ?? "").toLowerCase();
-	return client === "app" || client === "desktop";
+	return client === "app" || client === "desktop" || client === "linux";
 }
 
 export function registerUserService(api) {

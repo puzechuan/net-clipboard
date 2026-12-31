@@ -572,6 +572,32 @@ describe("用户注册与登录", () => {
 		expect(me.status).toBe(200);
 	});
 
+	it("Linux 客户端登录返回会话 token，设备身份标记为 Linux 客户端", async () => {
+		await register("linux-user");
+		const login = await postJson(
+			"/api/login",
+			{ username: "linux-user", password: "correct-horse-battery" },
+			{ "x-client": "linux" },
+		);
+		expect(login.status).toBe(200);
+		const { token } = await login.json();
+		expect(typeof token).toBe("string");
+
+		const devices = await SELF.fetch("http://example.com/api/clipboard/devices", {
+			headers: { authorization: `Bearer ${token}` },
+		});
+		expect(devices.status).toBe(200);
+		const { devices: list } = await devices.json();
+		expect(
+			list.some((d) => d.current && d.client === "linux" && d.device === "Linux 客户端"),
+		).toBe(true);
+
+		const me = await SELF.fetch("http://example.com/api/me", {
+			headers: { authorization: `Bearer ${token}` },
+		});
+		expect(me.status).toBe(200);
+	});
+
 	it("修改密码需绑定邮箱验证码：通过后旧密码失效、当前会话保持", async () => {
 		const { cookie, email } = await register("erin");
 

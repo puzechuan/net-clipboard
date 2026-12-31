@@ -296,8 +296,13 @@ private:
 		if (method == "GET" && path == "/api/config") {
 			resp.set("max_content_length", nc::Json::integer(100000));
 		} else if (method == "POST" && path == "/api/login") {
-			resp.set("token", nc::Json::string("mock-token-1234567890"));
-			resp.set("user", nc::Json::object().set("username", nc::Json::string("admin")));
+			if (head.find("X-Client: linux") == std::string::npos) {
+				status = 400;
+				resp.set("error", nc::Json::string("missing X-Client: linux"));
+			} else {
+				resp.set("token", nc::Json::string("mock-token-1234567890"));
+				resp.set("user", nc::Json::object().set("username", nc::Json::string("admin")));
+			}
 		} else if (method == "GET" && path == "/api/me") {
 			resp.set("user", nc::Json::object().set("username", nc::Json::string("admin")));
 		} else if (method == "POST" && path == "/api/heartbeat") {
@@ -309,12 +314,18 @@ private:
 			if (!nc::Json::parse(body, req)) { status = 400; resp.set("error", nc::Json::string("bad json")); }
 			else {
 				std::string content = req.get("content") ? req.get("content")->as_string() : "";
-				++push_count_;
-				++next_id_;
-				items_[next_id_] = content;
-				resp.set("duplicate", nc::Json::boolean(false));
-				resp.set("item", make_item(next_id_, content, "Linux · mock"));
-				status = 201;
+				const nc::Json* src = req.get("source");
+				if (!src || !src->is_string() || src->as_string() != "linux") {
+					status = 400;
+					resp.set("error", nc::Json::string("source must be linux"));
+				} else {
+					++push_count_;
+					++next_id_;
+					items_[next_id_] = content;
+					resp.set("duplicate", nc::Json::boolean(false));
+					resp.set("item", make_item(next_id_, content, "Linux · mock"));
+					status = 201;
+				}
 			}
 		} else if (method == "GET" && path == "/api/clipboard") {
 			int64_t after = 0;

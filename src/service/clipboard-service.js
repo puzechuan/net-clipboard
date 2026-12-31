@@ -254,8 +254,14 @@ export function registerClipboardService(api) {
 		for (const row of results || []) {
 			const deviceId = row.device_id || null;
 			const device =
-				row.device ||
-				(row.client === "app" ? "手机 App" : row.client === "desktop" ? "Windows 桌面端" : "浏览器");
+				(row.device ||
+					(row.client === "app"
+						? "手机 App"
+						: row.client === "desktop"
+							? "Windows 桌面端"
+							: row.client === "linux"
+								? "Linux 客户端"
+								: "浏览器"));
 			const key = deviceId ? `id:${deviceId}` : `name:${device}`;
 			const activeAt = Number(row.last_active_at ?? row.created_at) || 0;
 			const existing = grouped.get(key);
