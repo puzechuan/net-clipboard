@@ -9,6 +9,9 @@
 #include <vector>
 
 #ifndef _WIN32
+#include <arpa/inet.h>
+#include <ifaddrs.h>
+#include <netinet/in.h>
 #include <termios.h>
 #include <unistd.h>
 #endif
@@ -37,13 +40,13 @@ void print_help() {
 		"  -v, --version        显示版本\n\n"
 		"命令:\n"
 		"  set-server <URL>           设置并保存服务器地址（切换后需重新登录）\n"
-		"  config [键] [值]           查看或修改客户端配置（server/device/poll_interval/auto_upload/auto_download/max_content_length/backend/panel_enabled/panel_port）\n"
+		"  config [键] [值]           查看或修改客户端配置（server/device/poll_interval/auto_upload/auto_download/max_content_length/backend/panel_enabled/panel_port/panel_bind/panel_token）\n"
 		"  login <用户名> [--password <密码>] [--device <名称>]\n"
 		"                             登录 Cloudflare 服务并保存会话令牌\n"
 		"  logout                     退出登录并清除本地令牌\n"
 		"  whoami                     查看当前登录账号\n"
 		"  status                     查看服务器连通性、登录状态与本机剪贴板后端\n"
-		"  panel [--open]             显示本地 Web 面板地址（--open 调用浏览器打开）\n"
+		"  panel [--open]             显示本地 Web 面板地址与访问令牌（--open 调用浏览器打开）\n"
 		"  print [--id N]             打印本机剪切板原文（--id 打印云端指定记录）\n"
 		"  set [文本]                 将文本或标准输入写入本机剪贴板并同步到服务器\n"
 		"  sync                       立即执行一次双向同步\n"
@@ -120,19 +123,81 @@ bool require_login(const nc::Config& cfg) {
 	return false;
 }
 
+bool valid_ipv4(const std::string& s) {
+	int parts = 0;
+	std::size_t start = 0;
+	while (start <= s.size()) {
+		std::size_t dot = s.find('.', start);
+		std::string seg = s.substr(start, dot == std::string::npos ? std::string::npos : dot - start);
+		if (seg.empty() || seg.size() > 3) return false;
+		for (char c : seg) {
+			if (!std::isdigit(static_cast<unsigned char>(c))) return false;
+		}
+		if (std::atoi(seg.c_str()) > 255) return false;
+		++parts;
+		if (dot == std::string::npos) break;
+		start = dot + 1;
+	}
+	return parts == 4;
+}
+
+bool panel_bind_is_loopback(const std::string& bind) { return bind == "127.0.0.1" || bind == "localhost"; }
+
+// 枚举本机非回环 IPv4 地址，用于展示局域网面板地址（0.0.0.0 监听时）
+std::vector<std::string> local_ipv4_addresses() {
+	std::vector<std::string> out;
+#ifndef _WIN32
+	struct ifaddrs* ifs = nullptr;
+	if (::getifaddrs(&ifs) != 0 || !ifs) return out;
+	for (struct ifaddrs* it = ifs; it; it = it->ifa_next) {
+		if (!it->ifa_addr || it->ifa_addr->sa_family != AF_INET) continue;
+		const auto* addr = reinterpret_cast<const sockaddr_in*>(it->ifa_addr);
+		char buf[INET_ADDRSTRLEN] = {};
+		if (!::inet_ntop(AF_INET, &addr->sin_addr, buf, sizeof(buf))) continue;
+		std::string ip = buf;
+		if (ip == "127.0.0.1" || ip.rfind("127.", 0) == 0 || ip == "0.0.0.0") continue;
+		if (std::find(out.begin(), out.end(), ip) == out.end()) out.push_back(ip);
+	}
+	::freeifaddrs(ifs);
+#endif
+	return out;
+}
+
+void print_panel_addresses(const nc::Config& cfg, const std::string& prefix) {
+	std::string bind = cfg.panel_bind.empty() ? "127.0.0.1" : cfg.panel_bind;
+	std::string port = std::to_string(cfg.panel_port);
+	if (panel_bind_is_loopback(bind)) {
+		std::printf("%shttp://127.0.0.1:%s/\n", prefix.c_str(), port.c_str());
+		return;
+	}
+	if (bind == "0.0.0.0") {
+		std::vector<std::string> ips = local_ipv4_addresses();
+		if (ips.empty()) {
+			std::printf("%shttp://<本机IP>:%s/\n", prefix.c_str(), port.c_str());
+		} else {
+			for (const std::string& ip : ips) std::printf("%shttp://%s:%s/\n", prefix.c_str(), ip.c_str(), port.c_str());
+		}
+		return;
+	}
+	std::printf("%shttp://%s:%s/\n", prefix.c_str(), bind.c_str(), port.c_str());
+}
+
 void show_config(const nc::Config& cfg, const std::string& key) {
 	std::string masked_token;
 	if (!cfg.token.empty()) {
 		masked_token = cfg.token.substr(0, 6) + "****" + cfg.token.substr(cfg.token.size() > 10 ? cfg.token.size() - 4 : 0);
 	}
 	if (key.empty()) {
-		std::printf("服务器地址: %s\n登录账号:   %s\n会话令牌:   %s\n设备名称:   %s\n设备 ID:    %s\n剪贴板后端: %s\n轮询间隔:   %d 秒\n自动上传:   %s\n自动下载:   %s\n内容上限:   %d\n最后记录:   %lld\nWeb 面板:   %s（http://127.0.0.1:%d/）\n",
+		std::string bind = cfg.panel_bind.empty() ? "127.0.0.1" : cfg.panel_bind;
+		std::printf("服务器地址: %s\n登录账号:   %s\n会话令牌:   %s\n设备名称:   %s\n设备 ID:    %s\n剪贴板后端: %s\n轮询间隔:   %d 秒\n自动上传:   %s\n自动下载:   %s\n内容上限:   %d\n最后记录:   %lld\nWeb 面板:   %s（监听 %s:%d，访问令牌: %s）\n",
 					cfg.server_url().c_str(), cfg.username.empty() ? "(未登录)" : cfg.username.c_str(),
 					masked_token.empty() ? "(未登录)" : masked_token.c_str(),
 					cfg.effective_device().c_str(), cfg.device_id.c_str(), cfg.backend.c_str(),
 					cfg.poll_interval, cfg.auto_upload ? "是" : "否", cfg.auto_download ? "是" : "否",
 					cfg.max_content_length, static_cast<long long>(cfg.last_seen_id),
-					cfg.panel_enabled ? "已启用" : "已停用", cfg.panel_port);
+					cfg.panel_enabled ? "已启用" : "已停用", bind.c_str(), cfg.panel_port,
+					cfg.panel_token.empty() ? "未设置" : "已设置");
+		if (cfg.panel_enabled) print_panel_addresses(cfg, "            地址: ");
 		return;
 	}
 	if (key == "server") std::printf("%s\n", cfg.server_url().c_str());
@@ -147,6 +212,8 @@ void show_config(const nc::Config& cfg, const std::string& key) {
 	else if (key == "max_content_length") std::printf("%d\n", cfg.max_content_length);
 	else if (key == "panel_enabled") std::printf("%s\n", cfg.panel_enabled ? "true" : "false");
 	else if (key == "panel_port") std::printf("%d\n", cfg.panel_port);
+	else if (key == "panel_bind") std::printf("%s\n", cfg.panel_bind.c_str());
+	else if (key == "panel_token") std::printf("%s\n", cfg.panel_token.c_str());
 	else {
 		std::cerr << "未知配置项: " << key << "\n";
 		std::exit(2);
@@ -175,7 +242,19 @@ bool set_config_value(nc::Config& cfg, const std::string& key, const std::string
 	else if (key == "max_content_length") cfg.max_content_length = std::max(1, std::atoi(value.c_str()));
 	else if (key == "panel_enabled") cfg.panel_enabled = (value == "1" || value == "true" || value == "yes");
 	else if (key == "panel_port") cfg.panel_port = std::max(1, std::min(65535, std::atoi(value.c_str())));
-	else if (key == "regenerate_device_id") cfg.device_id = nc::uuid_v4();
+	else if (key == "panel_bind") {
+		std::string bind = trim(value);
+		if (bind == "localhost") bind = "127.0.0.1";
+		if (!valid_ipv4(bind)) {
+			std::cerr << "面板监听地址必须是 IPv4 地址，例如 127.0.0.1（仅本机）或 0.0.0.0（局域网）\n";
+			return false;
+		}
+		cfg.panel_bind = bind;
+	} else if (key == "panel_token") {
+		std::string token = trim(value);
+		if (token == "auto" || token == "random" || token == "generate") token = nc::random_token(24);
+		cfg.panel_token = token;
+	} else if (key == "regenerate_device_id") cfg.device_id = nc::uuid_v4();
 	else {
 		std::cerr << "不支持修改的配置项: " << key << "\n";
 		return false;
@@ -266,13 +345,29 @@ int main(int argc, char** argv) {
 			std::cerr << "本地 Web 面板未启用，可执行 net-clipboard-cli config panel_enabled true 后重启服务\n";
 			return 1;
 		}
-		std::string url = "http://127.0.0.1:" + std::to_string(cfg.panel_port) + "/";
-		std::printf("Web 面板地址: %s\n", url.c_str());
-		std::printf("面板仅监听本机回环地址，远程访问可用 SSH 隧道: ssh -L %d:127.0.0.1:%d <用户>@<主机>\n",
-					cfg.panel_port, cfg.panel_port);
-		std::printf("修改 panel_port / panel_enabled 后需重启 net-clipboardd 生效\n");
+		std::string bind = cfg.panel_bind.empty() ? "127.0.0.1" : cfg.panel_bind;
+		std::printf("Web 面板地址:\n");
+		print_panel_addresses(cfg, "  ");
+		if (panel_bind_is_loopback(bind)) {
+			std::printf("面板仅监听本机回环地址，远程访问可用 SSH 隧道: ssh -L %d:127.0.0.1:%d <用户>@<主机>\n",
+						cfg.panel_port, cfg.panel_port);
+			std::printf("如需直接开放局域网访问: net-clipboard-cli config panel_bind 0.0.0.0 "
+						"&& net-clipboard-cli config panel_token auto 后重启 net-clipboardd\n");
+		} else {
+			if (cfg.panel_token.empty()) {
+				std::printf("警告: 面板已对外开放但未设置访问令牌，请执行 net-clipboard-cli config panel_token auto 后重启服务\n");
+			} else {
+				std::printf("面板访问令牌: %s\n", cfg.panel_token.c_str());
+				std::printf("对外开放时浏览器打开面板需输入上述访问令牌，请勿泄露给不可信网络\n");
+			}
+		}
+		std::printf("修改 panel_bind / panel_port / panel_enabled 后需重启 net-clipboardd 生效\n");
 		if (has_flag(rest, "--open")) {
-			std::string command = "xdg-open '" + url + "' >/dev/null 2>&1 &";
+			std::string open_url = panel_bind_is_loopback(bind)
+									   ? "http://127.0.0.1:" + std::to_string(cfg.panel_port) + "/"
+									   : (bind == "0.0.0.0" ? "http://127.0.0.1:" + std::to_string(cfg.panel_port) + "/"
+															: "http://" + bind + ":" + std::to_string(cfg.panel_port) + "/");
+			std::string command = "xdg-open '" + open_url + "' >/dev/null 2>&1 &";
 			if (std::system(command.c_str()) != 0) {
 				std::cerr << "调用 xdg-open 失败，请手动在浏览器打开上述地址\n";
 			}

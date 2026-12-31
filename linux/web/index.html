@@ -30,6 +30,30 @@
 	</header>
 
 	<main class="layout">
+		<section id="tokenView" class="card login-card hidden">
+			<div class="card-head">
+				<div>
+					<h2>需要面板访问令牌</h2>
+					<p class="muted">当前面板已开放到本机以外的网络。请输入服务端配置的访问令牌后继续，浏览器仅在本机保存该令牌。</p>
+				</div>
+			</div>
+			<form id="tokenForm" class="form">
+				<label class="field">
+					<span>访问令牌</span>
+					<input id="tokenInput" type="password" autocomplete="off" placeholder="在服务端执行 net-clipboard-cli config panel_token 查看" required />
+				</label>
+				<div class="form-actions">
+					<button class="btn primary" type="submit">进入面板</button>
+					<span id="tokenMsg" class="form-msg"></span>
+				</div>
+			</form>
+			<div class="hint-box">
+				<strong>如何查看访问令牌</strong>
+				<code>net-clipboard-cli config panel_token</code>
+				<code>net-clipboard-cli config panel_token auto</code>
+			</div>
+		</section>
+
 		<section id="loginView" class="card login-card hidden">
 			<div class="card-head">
 				<div>

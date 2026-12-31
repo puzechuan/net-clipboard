@@ -3,6 +3,7 @@
 
 	const $ = (sel) => document.querySelector(sel);
 
+	const TOKEN_KEY = "nc_panel_token";
 	const state = {
 		status: null,
 		userKey: "",
@@ -10,11 +11,57 @@
 		devices: [],
 		configDirty: false,
 		serverDirty: false,
+		tokenRequired: false,
 	};
+
+	let memToken = "";
+	function panelToken() {
+		try {
+			const stored = window.localStorage.getItem(TOKEN_KEY);
+			if (stored) return stored;
+		} catch (err) {
+			/* 忽略存储不可用 */
+		}
+		return memToken;
+	}
+
+	function savePanelToken(token) {
+		memToken = token || "";
+		try {
+			if (token) window.localStorage.setItem(TOKEN_KEY, token);
+			else window.localStorage.removeItem(TOKEN_KEY);
+		} catch (err) {
+			/* 隐私模式下无法持久化时仅在本次会话内使用 */
+		}
+	}
+
+	function showTokenGate(message) {
+		const gate = $("#tokenView");
+		const wasHidden = gate.classList.contains("hidden");
+		state.tokenRequired = true;
+		gate.classList.remove("hidden");
+		$("#loginView").classList.add("hidden");
+		$("#appView").classList.add("hidden");
+		const msgEl = $("#tokenMsg");
+		if (message !== undefined) msgEl.textContent = message;
+		if (wasHidden) {
+			const input = $("#tokenInput");
+			if (input) input.focus();
+		}
+	}
+
+	function hideTokenGate() {
+		const gate = $("#tokenView");
+		if (!gate) return;
+		state.tokenRequired = false;
+		gate.classList.add("hidden");
+	}
 
 	async function api(path, options) {
 		const opts = options || {};
 		const headers = { "X-NC-Panel": "1" };
+		const token = panelToken();
+		if (token) headers["X-NC-Panel-Token"] = token;
 		const init = { method: opts.method || "GET", headers: headers, cache: "no-store" };
 		if (opts.body !== undefined) {
 			headers["Content-Type"] = "application/json";
@@ -35,7 +82,15 @@
 				data = { error: text };
 			}
 		}
-		if (!res.ok) throw new Error((data && data.error) || "请求失败（HTTP " + res.status + "）");
+		if (!res.ok) {
+			if (res.status === 401 && data && data.code === "panel_token_required") {
+				showTokenGate("请输入服务端配置的面板访问令牌");
+				const err = new Error((data && data.error) || "需要面板访问令牌");
+				err.panelToken = true;
+				throw err;
+			}
+			throw new Error((data && data.error) || "请求失败（HTTP " + res.status + "）");
+		}
 		return data || {};
 	}
 
@@ -227,6 +282,7 @@
 
 	async function loadStatus(probe) {
 		const data = await api(probe ? "/api/status?probe=1" : "/api/status");
+		hideTokenGate();
 		state.status = data;
 		render();
 		return data;
@@ -307,6 +363,30 @@
 	}
 
 	function bindEvents() {
+		$("#tokenForm").addEventListener("submit", async (e) => {
+			e.preventDefault();
+			const input = $("#tokenInput");
+			const msg = $("#tokenMsg");
+			msg.textContent = "";
+			const token = input.value.trim();
+			if (!token) {
+				msg.textContent = "请输入访问令牌";
+				return;
+			}
+			savePanelToken(token);
+			try {
+				await refreshAll(true);
+				input.value = "";
+				toast("验证通过");
+			} catch (err) {
+				if (err && err.panelToken) {
+					msg.textContent = "访问令牌不正确，请重新输入";
+				} else {
+					msg.textContent = err.message;
+				}
+			}
+		});
+
 		$("#loginServer").addEventListener("input", (e) => {
 			e.target.dataset.touched = "1";
 		});
@@ -578,7 +658,7 @@
 		try {
 			await refreshAll(true);
 		} catch (err) {
-			toast(err.message, true);
+			if (!err || !err.panelToken) toast(err.message, true);
 		}
 		setInterval(poll, 6000);
 	}

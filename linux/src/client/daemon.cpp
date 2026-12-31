@@ -15,6 +15,7 @@
 #endif
 
 #include "../core/config.h"
+#include "../core/crypto.h"
 #include "../core/util.h"
 #include "api.h"
 #include "clipboard.h"
@@ -65,7 +66,9 @@ int main(int argc, char** argv) {
 		else if (a == "--help" || a == "-h") {
 			std::printf("net-clipboardd %s - Linux 客户端后台同步服务\n\n"
 						"用法: net-clipboardd [--config <系统配置路径>] [--once]\n\n"
-						"本地 Web 面板默认监听 http://127.0.0.1:8765/（可在配置中用 panel_enabled / panel_port 调整）\n",
+						"本地 Web 面板默认监听 http://127.0.0.1:8765/\n"
+						"（可用 panel_enabled / panel_port 调整；panel_bind=0.0.0.0 可开放局域网访问，\n"
+						" 对外监听时需 net-clipboard-cli config panel_token auto 设置访问令牌）\n",
 						kVersion);
 			return 0;
 		} else if (a == "--version" || a == "-v") {
@@ -94,14 +97,23 @@ int main(int argc, char** argv) {
 	std::mutex state_mu;
 	std::unique_ptr<nc::PanelServer> panel;
 	if (config.panel_enabled) {
+		bool exposed = config.panel_bind != "127.0.0.1" && config.panel_bind != "localhost";
+		if (exposed && config.panel_token.empty()) {
+			config.panel_token = nc::random_token(24);
+			if (config.save_user()) {
+				log_info("面板监听非回环地址，已自动生成访问令牌（net-clipboard-cli config panel_token 查看）");
+			} else {
+				log_info("面板访问令牌保存失败，请执行 net-clipboard-cli config panel_token auto");
+			}
+		}
 		panel.reset(new nc::PanelServer(config, clipboard, api, sync, state_mu, resolve_web_root()));
 		std::string panel_error;
-		if (!panel->start(config.panel_port, &panel_error)) {
+		if (!panel->start(config.panel_port, &panel_error, config.panel_bind)) {
 			log_info("本地 Web 面板启动失败: " + panel_error);
 			panel.reset();
 		} else {
-			log_info("本地 Web 面板: http://127.0.0.1:" + std::to_string(panel->port()) +
-					 "/（仅本机可访问）");
+			log_info("本地 Web 面板: http://" + config.panel_bind + ":" + std::to_string(panel->port()) + "/" +
+					 (panel->exposed() ? "（已对外开放，需输入面板访问令牌）" : "（仅本机可访问）"));
 		}
 	}
 

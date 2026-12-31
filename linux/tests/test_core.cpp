@@ -492,7 +492,7 @@ struct TestReply {
 
 TestReply test_http_call(int port, const std::string& method, const std::string& path,
 						 const std::string& body = "", bool panel_header = true,
-						 const std::string& host = "") {
+						 const std::string& host = "", const std::string& token = "") {
 	TestReply reply;
 	int fd = ::socket(AF_INET, SOCK_STREAM, 0);
 	if (fd < 0) return reply;
@@ -507,6 +507,7 @@ TestReply test_http_call(int port, const std::string& method, const std::string&
 	std::string req = method + " " + path + " HTTP/1.1\r\n";
 	req += "Host: " + (host.empty() ? "127.0.0.1:" + std::to_string(port) : host) + "\r\n";
 	if (panel_header) req += "X-NC-Panel: 1\r\n";
+	if (!token.empty()) req += "X-NC-Panel-Token: " + token + "\r\n";
 	if (!body.empty()) {
 		req += "Content-Type: application/json\r\nContent-Length: " + std::to_string(body.size()) + "\r\n";
 	}
@@ -638,7 +639,7 @@ void test_panel(const std::string& dir) {
 	reopened.user_config_path = cfg.user_config_path;
 	reopened.load();
 	check(reopened.device == "Linux · panel-2" && reopened.poll_interval == 7 && !reopened.auto_upload &&
-			  reopened.panel_port == cfg.panel_port,
+			  reopened.panel_port == cfg.panel_port && reopened.panel_bind == "127.0.0.1",
 		  "panel config persisted");
 
 	nc::Json bad_cfg = nc::Json::object();
@@ -665,6 +666,34 @@ void test_panel(const std::string& dir) {
 		  "panel probe after restoring server");
 
 	panel.stop();
+
+	// 对外监听：Host 仅允许回环与字面 IP，所有 /api/* 需要访问令牌
+	cfg.panel_token = "panel-secret-token";
+	nc::PanelServer exposed(cfg, clip, api, sync, mu, dir + "/web");
+	check(exposed.start(0, &err, "0.0.0.0"), "panel start on 0.0.0.0: " + err);
+	int eport = exposed.port();
+	check(exposed.exposed(), "panel reports exposed mode");
+	std::string lan_host = "192.168.26.103:" + std::to_string(eport);
+	TestReply e_page = test_http_call(eport, "GET", "/", "", false, lan_host);
+	check(e_page.status == 200, "exposed panel serves index without token");
+	TestReply no_token = test_http_call(eport, "GET", "/api/status", "", true, lan_host);
+	nc::Json token_json;
+	check(no_token.status == 401 && nc::Json::parse(no_token.body, token_json) &&
+			  token_json.get("code") && token_json.get("code")->as_string() == "panel_token_required",
+		  "exposed panel api requires token");
+	TestReply wrong_token = test_http_call(eport, "GET", "/api/status", "", true, lan_host, "wrong");
+	check(wrong_token.status == 401, "exposed panel rejects wrong token");
+	TestReply good_token = test_http_call(eport, "GET", "/api/status", "", true, lan_host, "panel-secret-token");
+	check(good_token.status == 200, "exposed panel accepts valid token");
+	TestReply loop_no_token = test_http_call(eport, "GET", "/api/status", "", true, "", "");
+	check(loop_no_token.status == 401, "exposed panel requires token on loopback Host too");
+	TestReply rebind = test_http_call(eport, "GET", "/api/status", "", true, "evil.example.com",
+									  "panel-secret-token");
+	check(rebind.status == 403, "exposed panel rejects domain Host");
+	exposed.stop();
+	nc::PanelServer invalid(cfg, clip, api, sync, mu, dir + "/web");
+	check(!invalid.start(0, &err, "not-an-ip"), "panel rejects invalid bind address");
+
 	clean_dir(dir);
 }
 #endif

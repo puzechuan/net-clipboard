@@ -8,6 +8,7 @@
 #ifndef _WIN32
 #include <arpa/inet.h>
 #include <cerrno>
+#include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
@@ -21,7 +22,7 @@
 namespace nc {
 namespace {
 
-constexpr const char* kPanelVersion = "1.1.0";
+constexpr const char* kPanelVersion = "1.2.0";
 
 std::string lower_copy(const std::string& s) {
 	std::string out;
@@ -79,21 +80,42 @@ Json config_to_json(const Config& cfg) {
 	obj.set("last_seen_id", Json::integer(cfg.last_seen_id));
 	obj.set("panel_enabled", Json::boolean(cfg.panel_enabled));
 	obj.set("panel_port", Json::integer(cfg.panel_port));
+	obj.set("panel_bind", Json::string(cfg.panel_bind));
+	obj.set("panel_token_set", Json::boolean(!cfg.panel_token.empty()));
 	return obj;
 }
 
-// Host 头只允许回环地址，防止 DNS 重绑定从外部网页读取本机剪贴板
-bool host_allowed(const HttpRequest& req) {
-	std::string host = lower_copy(trim(req.header("host")));
-	if (host.empty()) return true;
-	std::size_t colon = std::string::npos;
-	if (host[0] == '[') {
-		std::size_t close = host.find(']');
-		if (close != std::string::npos) host = host.substr(0, close + 1);
-	} else if ((colon = host.rfind(':')) != std::string::npos) {
-		host = host.substr(0, colon);
-	}
+bool is_loopback_host(const std::string& host) {
 	return host == "127.0.0.1" || host == "localhost" || host == "[::1]";
+}
+
+// 只接受字面 IPv4 / IPv6 地址，拒绝域名，避免 DNS 重绑定网页借浏览器访问面板
+bool is_ip_literal_host(const std::string& host) {
+	if (host.empty()) return false;
+	if (host.front() == '[') {
+		for (char c : host) {
+			if (!std::isxdigit(static_cast<unsigned char>(c)) && c != '[' && c != ']' && c != ':') return false;
+		}
+		return true;
+	}
+	bool dot = false;
+	for (char c : host) {
+		if (c == '.') {
+			dot = true;
+			continue;
+		}
+		if (!std::isdigit(static_cast<unsigned char>(c))) return false;
+	}
+	return dot;
+}
+
+bool secure_equal(const std::string& a, const std::string& b) {
+	if (a.size() != b.size()) return false;
+	unsigned char diff = 0;
+	for (std::size_t i = 0; i < a.size(); ++i) {
+		diff |= static_cast<unsigned char>(a[i] ^ b[i]);
+	}
+	return diff == 0;
 }
 
 const char* mime_for(const std::string& file) {
@@ -116,28 +138,39 @@ PanelServer::PanelServer(Config& config, LocalClipboard& clipboard, ApiClient& a
 
 PanelServer::~PanelServer() { stop(); }
 
-bool PanelServer::start(int port, std::string* error) {
+bool PanelServer::start(int port, std::string* error, const std::string& bind_addr) {
 #ifdef _WIN32
 	(void)port;
+	(void)bind_addr;
 	if (error) *error = "本地 Web 面板仅支持 Linux 平台";
 	return false;
 #else
 	if (running_.load()) return true;
 	if (port < 0 || port > 65535) port = 0;
+	std::string bind = trim(bind_addr);
+	if (bind.empty()) bind = "127.0.0.1";
+	in_addr_t bind_ip = 0;
+	if (bind == "localhost") bind = "127.0.0.1";
+	if (::inet_pton(AF_INET, bind.c_str(), &bind_ip) != 1) {
+		if (error) *error = "面板监听地址无效（仅支持 IPv4，如 127.0.0.1 或 0.0.0.0）: " + bind;
+		return false;
+	}
 	int fd = ::socket(AF_INET, SOCK_STREAM, 0);
 	if (fd < 0) {
 		if (error) *error = "创建面板监听套接字失败";
 		return false;
 	}
+	// 防止 fork/exec 的 curl 子进程继承面板监听套接字
+	::fcntl(fd, F_SETFD, FD_CLOEXEC);
 	int yes = 1;
 	::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
 	sockaddr_in addr{};
 	addr.sin_family = AF_INET;
-	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	addr.sin_addr.s_addr = bind_ip;
 	addr.sin_port = htons(static_cast<uint16_t>(port));
 	if (::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
 		::close(fd);
-		if (error) *error = "无法绑定 127.0.0.1:" + std::to_string(port) + "（端口可能被占用）";
+		if (error) *error = "无法绑定 " + bind + ":" + std::to_string(port) + "（端口可能被占用）";
 		return false;
 	}
 	if (::listen(fd, 16) != 0) {
@@ -151,6 +184,8 @@ bool PanelServer::start(int port, std::string* error) {
 	} else {
 		port_ = port;
 	}
+	bind_addr_ = bind;
+	exposed_ = bind != "127.0.0.1";
 	listen_fd_ = fd;
 	running_.store(true);
 	thread_ = std::thread([this]() { serve_loop(); });
@@ -211,6 +246,7 @@ void PanelServer::serve_loop() {
 		if (!(pfd.revents & POLLIN)) continue;
 		int cfd = ::accept(listen_fd_, nullptr, nullptr);
 		if (cfd < 0) continue;
+		::fcntl(cfd, F_SETFD, FD_CLOEXEC);
 		handle_client(cfd);
 		::close(cfd);
 	}
@@ -249,10 +285,44 @@ void PanelServer::handle_client(int fd) {
 }
 #endif
 
+// 回环监听只允许回环 Host；对外监听额外放行监听 IP 与字面 IP，仍拒绝域名（防 DNS 重绑定）
+bool PanelServer::host_allowed(const HttpRequest& req) const {
+	std::string host = lower_copy(trim(req.header("host")));
+	if (host.empty()) return !exposed_;
+	std::size_t colon = std::string::npos;
+	if (host[0] == '[') {
+		std::size_t close = host.find(']');
+		if (close != std::string::npos) host = host.substr(0, close + 1);
+	} else if ((colon = host.rfind(':')) != std::string::npos) {
+		host = host.substr(0, colon);
+	}
+	if (is_loopback_host(host)) return true;
+	if (!exposed_) return false;
+	if (host == bind_addr_) return true;
+	return is_ip_literal_host(host);
+}
+
 HttpResponse PanelServer::handle(const HttpRequest& req) {
-	if (!host_allowed(req)) return error_json(403, "仅允许通过本机回环地址访问面板");
+	if (!host_allowed(req)) return error_json(403, "面板仅允许通过本机或已配置的监听地址访问");
 	if (req.path.rfind("/api/", 0) == 0) {
 		if (req.header("x-nc-panel") != "1") return error_json(403, "缺少面板请求标识");
+		if (exposed_) {
+			std::string expected;
+			{
+				std::lock_guard<std::mutex> lock(mu_);
+				expected = config_.panel_token;
+			}
+			if (expected.empty()) {
+				return error_json(503, "面板已对外开放但未设置访问令牌，请在服务端执行 "
+									   "net-clipboard-cli config panel_token auto 后重启 net-clipboardd");
+			}
+			if (!secure_equal(req.header("x-nc-panel-token"), expected)) {
+				Json obj = Json::object();
+				obj.set("error", Json::string("需要面板访问令牌"));
+				obj.set("code", Json::string("panel_token_required"));
+				return HttpResponse::json(401, obj);
+			}
+		}
 		return route_api(req);
 	}
 	if (req.method != "GET") return error_json(405, "仅支持 GET 请求");

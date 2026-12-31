@@ -23,9 +23,13 @@ struct Config {
 	bool auto_download = true;
 	int max_content_length = 100000;
 	int64_t last_seen_id = 0;
-	// 本地 Web 面板（仅监听 127.0.0.1，修改端口后需重启 net-clipboardd）
+	// 本地 Web 面板（修改监听地址或端口后需重启 net-clipboardd）
+	// panel_bind 默认仅监听本机回环 127.0.0.1；设为 0.0.0.0 可开放给局域网访问，
+	// 此时必须提供 panel_token 才能调用面板接口。
 	bool panel_enabled = true;
 	int panel_port = 8765;
+	std::string panel_bind = "127.0.0.1";
+	std::string panel_token;
 
 	Config();
 
