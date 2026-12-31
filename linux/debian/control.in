@@ -4,9 +4,9 @@ Section: utils
 Priority: optional
 Architecture: @ARCH@
 Maintainer: ZETAI <admin@zetai.site>
-Depends: libc6, libstdc++6
+Depends: libc6, libstdc++6, curl
 Suggests: xclip | xsel, wl-clipboard
-Description: ZETAI Clipboard - Linux local clipboard web panel and CLI
- A C++ server that exposes the local machine clipboard through an
- authenticated web panel and terminal CLI, with clipboard history,
- user login and systemd integration.
+Description: ZETAI Clipboard - Linux client for the cloud clipboard service
+ A C++17 Linux client that syncs the local machine clipboard with the
+ ZETAI Cloudflare clipboard service, providing terminal login, clipboard
+ printing/writing, history, device management and a configurable server URL.

@@ -36,6 +36,29 @@ std::string iso8601(int64_t epoch_seconds) {
 	return buf;
 }
 
+std::string trim(const std::string& s) {
+	std::size_t a = 0, b = s.size();
+	while (a < b && std::isspace(static_cast<unsigned char>(s[a]))) ++a;
+	while (b > a && std::isspace(static_cast<unsigned char>(s[b - 1]))) --b;
+	return s.substr(a, b - a);
+}
+
+std::string url_encode(const std::string& value) {
+	static const char kHex[] = "0123456789ABCDEF";
+	std::string out;
+	out.reserve(value.size());
+	for (unsigned char c : value) {
+		if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
+			out.push_back(static_cast<char>(c));
+		} else {
+			out.push_back('%');
+			out.push_back(kHex[c >> 4]);
+			out.push_back(kHex[c & 0x0f]);
+		}
+	}
+	return out;
+}
+
 bool valid_username(const std::string& name) {
 	if (name.size() < 3 || name.size() > 32) return false;
 	for (unsigned char c : name) {

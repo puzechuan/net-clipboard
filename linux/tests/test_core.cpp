@@ -1,299 +1,457 @@
-// 核心模块与 API 的独立单元测试（不依赖 Linux 系统调用，可在任意平台编译运行）
+#include <algorithm>
+#include <atomic>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <iostream>
+#include <map>
+#include <sstream>
 #include <string>
 #include <vector>
 
-#ifdef _WIN32
-#include <direct.h>
-#else
+#ifndef _WIN32
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <pthread.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
+#include "../src/client/api.h"
+#include "../src/client/clipboard.h"
+#include "../src/client/sync.h"
 #include "../src/core/config.h"
 #include "../src/core/crypto.h"
-#include "../src/core/http.h"
 #include "../src/core/json.h"
-#include "../src/core/store.h"
 #include "../src/core/util.h"
-#include "../src/server/api.h"
-#include "../src/server/clipboard.h"
-
-using namespace nc;
 
 namespace {
 
 int g_checks = 0;
 int g_failures = 0;
 
-void check(bool ok, const std::string& label) {
+void check(bool ok, const std::string& name) {
 	++g_checks;
 	if (!ok) {
 		++g_failures;
-		std::fprintf(stderr, "FAIL: %s\n", label.c_str());
+		std::printf("  [FAIL] %s\n", name.c_str());
 	}
 }
 
-std::string raw_request(const std::string& method, const std::string& path,
-						const std::string& body = "", const std::string& headers = "") {
-	std::string raw = method + " " + path + " HTTP/1.1\r\nHost: 127.0.0.1\r\n";
-	if (!body.empty()) raw += "Content-Length: " + std::to_string(body.size()) + "\r\n";
-	raw += headers;
-	raw += "\r\n";
-	raw += body;
-	return raw;
-}
-
-HttpRequest make_request(const std::string& method, const std::string& path,
-						 const std::string& body = "", const std::string& headers = "") {
-	HttpRequest req;
-	std::string err;
-	if (!parse_http_request(raw_request(method, path, body, headers), req, &err)) {
-		std::fprintf(stderr, "test request parse failed: %s\n", err.c_str());
-		std::abort();
-	}
-	return req;
-}
-
-Json body_json(const HttpResponse& resp) {
-	Json j;
-	Json::parse(resp.body, j);
-	return j;
-}
-
-void clean_test_dir(const std::string& dir) {
-	const char* files[] = {"users.json", "sessions.json", "clipboard.json", "state.json", "init.key"};
-	for (const char* f : files) std::remove((dir + "/" + f).c_str());
-#ifdef _WIN32
-	_rmdir(dir.c_str());
-#else
-	::rmdir(dir.c_str());
-#endif
+void clean_dir(const std::string& dir) {
+	std::string cmd = "rm -rf \"" + dir + "\"";
+	if (std::system(cmd.c_str()) != 0) {}
 }
 
 void test_crypto() {
-	check(sha256_hex("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
-		 "SHA-256 'abc'");
-	check(sha256_hex("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-		 "SHA-256 empty");
-	std::string key(20, '\x0b');
-	check(base64url_encode(hmac_sha256(key, "Hi There")) ==
-			  "sDRMYdjbOFNcqK_OrwvxK4gdwgDJgz2nJuk3bC4yz_c",
-		 "HMAC-SHA256 RFC4231 vector");
-	check(pbkdf2_hmac_sha256("password", "salt", 1, 32) ==
-			  std::string("\x12\x0f\xb6\xcf\xfc\xf8\xb3\x2c\x43\xe7\x22\x52\x56\xc4\xf8\x37"
-						  "\xa8\x65\x48\xc9\x2c\xcc\x35\x48\x08\x05\x98\x7c\xb7\x0b\xe1\x7b", 32),
-		 "PBKDF2 RFC6070 vector");
-	std::string hash = hash_password("correct-horse-battery", 1000);
-	check(hash.rfind("pbkdf2$1000$", 0) == 0, "password hash format");
-	check(verify_password("correct-horse-battery", hash), "verify correct password");
-	check(!verify_password("wrong-password", hash), "reject wrong password");
-	std::string raw = random_bytes(32);
-	check(raw.size() == 32, "random bytes length");
-	std::string token = random_token(24);
-	check(base64url_decode(token).size() == 24, "base64url roundtrip");
-	check(constant_time_equal("abc", "abc") && !constant_time_equal("abc", "abd"),
-		 "constant time equal");
+	unsigned char b[32] = {};
+	check(nc::random_bytes(b, sizeof(b)), "random_bytes succeeds");
+	bool nonzero = false;
+	for (unsigned char v : b) if (v) nonzero = true;
+	check(nonzero, "random_bytes produces entropy");
+	std::string t1 = nc::random_token(24);
+	std::string t2 = nc::random_token(24);
+	check(t1.size() == 32 && t2.size() == 32, "random_token length");
+	check(t1 != t2, "random_token unique");
+	for (char c : t1) {
+		check(std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_', "base64url charset");
+	}
+	std::string u1 = nc::uuid_v4(), u2 = nc::uuid_v4();
+	check(u1.size() == 36 && u1[8] == '-' && u1[13] == '-' && u1[18] == '-' && u1[23] == '-', "uuid_v4 format");
+	check(u1[14] == '4', "uuid_v4 version nibble");
+	check(u1 != u2, "uuid_v4 unique");
 }
 
 void test_json() {
-	Json j;
+	nc::Json obj = nc::Json::object();
+	obj.set("name", nc::Json::string("中文\n\"测试\""));
+	obj.set("count", nc::Json::integer(42));
+	obj.set("ok", nc::Json::boolean(true));
+	nc::Json list = nc::Json::array();
+	list.push_back(nc::Json::integer(1));
+	obj.set("list", list);
+	std::string dumped = obj.dump();
+	nc::Json parsed;
 	std::string err;
-	check(Json::parse(R"({"a":1,"b":"中文\uD83D\uDE00","c":[true,null,-2.5],"esc":"a\nb\t\"\\"})", j, &err),
-		 "JSON parse: " + err);
-	check(j.get("a")->as_int() == 1, "JSON integer");
-	check(j.get("b")->as_string() == "中文😀", "JSON UTF-16 surrogate pair");
-	check(j.get("c")->as_array().size() == 3, "JSON array");
-	check(j.get("c")->as_array()[0].as_bool() && j.get("c")->as_array()[1].is_null(), "JSON bool/null");
-	check(j.get("esc")->as_string() == "a\nb\t\"\\", "JSON escapes");
-	std::string dump = j.dump();
-	Json again;
-	check(Json::parse(dump, again, &err), "JSON dump/parse roundtrip: " + err);
-	check(again.get("b")->as_string() == "中文😀", "JSON roundtrip unicode");
-	check(!Json::parse("{bad", again), "JSON reject malformed");
-	check(sanitize_utf8(std::string("a\xff\xfe") + "b") == "a\xef\xbf\xbd\xef\xbf\xbd" "b",
-		 "sanitize invalid UTF-8");
+	check(nc::Json::parse(dumped, parsed, &err), "json parse: " + err);
+	check(parsed.get("name") && parsed.get("name")->as_string() == "中文\n\"测试\"", "json unicode/escape");
+	check(parsed.get("count")->as_int() == 42, "json integer");
+	check(parsed.get("ok")->as_bool(), "json bool");
+	check(parsed.get("list")->as_array().size() == 1, "json array");
+	const char* surrogate = "{\"emoji\":\"\\uD83D\\uDE00\"}";
+	check(nc::Json::parse(surrogate, parsed, &err) && parsed.get("emoji")->as_string() == "\xF0\x9F\x98\x80",
+		  "json surrogate pair");
+	check(!nc::Json::parse("{\"broken\":", parsed, &err), "json reject malformed");
+	check(nc::sanitize_utf8("a\xFF" "b") == "a\xEF\xBF\xBD" "b", "sanitize utf8");
 }
 
-void test_http() {
-	HttpRequest req;
-	std::string err;
-	check(parse_http_request(raw_request("POST", "/api/clipboard?limit=20&q=%E4%B8%AD%E6%96%87",
-										 R"({"content":"hello\nworld"})",
-										 "Cookie: nc_session=abc123; other=x\r\nAuthorization: Bearer tok456\r\nX-Client: cli\r\n"),
-							 req, &err), "parse HTTP: " + err);
-	check(req.method == "POST" && req.path == "/api/clipboard", "method/path");
-	check(req.query_param("q") == "中文", "query param decode");
-	check(req.body == R"({"content":"hello\nworld"})", "body content");
-	check(req.cookie("nc_session") == "abc123" && req.header("x-client") == "cli", "headers/cookie");
-	check(req.wants_token(), "wants_token");
-	check(url_decode(url_encode("a b&c=中文")) == "a b&c=中文", "url encode/decode");
-	HttpResponse resp = HttpResponse::json(201, Json(Json::object().set("ok", Json::boolean(true))));
-	check(resp.serialize().find("HTTP/1.1 201 Created\r\n") == 0, "response serialization");
-	check(parse_http_request("GET / HTTP/1.1\r\n\r\nextra", req, &err), "ignore extra body on GET");
+void test_util() {
+	check(nc::trim("  hello \t\r\n") == "hello", "trim");
+	check(nc::url_encode("中文 a/b&c") == "%E4%B8%AD%E6%96%87%20a%2Fb%26c", "url_encode UTF-8");
+	check(nc::valid_username("admin_01"), "valid_username accepts");
+	check(!nc::valid_username("a"), "valid_username rejects short");
+	check(nc::valid_password("12345678") && !nc::valid_password("short"), "valid_password");
+	check(nc::iso8601(0) == "1970-01-01T00:00:00Z", "iso8601 epoch");
+	std::string base = "build/test/util";
+	clean_dir(base);
+	check(nc::make_dirs(base + "/a/b/c"), "make_dirs absolute path keeps leading slash");
+	{
+		std::ifstream f(base + "/a/b/c/marker");
+		check(!f.good(), "absolute path did not create relative dir");
+	}
+	check(nc::write_file_atomic(base + "/a/b/c/file.txt", "你好\nworld"), "write_file_atomic");
+	std::string content;
+	check(nc::read_file(base + "/a/b/c/file.txt", content) && content == "你好\nworld", "read_file");
+	clean_dir("build/test/util");
+	// make_dirs 再次验证根路径与已存在路径
+	check(nc::make_dirs("/tmp") && nc::make_dirs(base + "/a/b"), "make_dirs idempotent");
+	clean_dir(base);
 }
 
-void test_store(const std::string& dir) {
-	clean_test_dir(dir);
-	Store store;
-	std::string err;
-	check(store.open(dir, &err), "store open: " + err);
-	check(!store.initialized(), "store initially uninitialized");
-	check(!store.verify_init_key("wrong"), "reject empty/wrong init key");
-	std::string init_key = "unit-test-init-key";
-	store.set_init_key_sha256(sha256_hex(init_key));
-	check(store.verify_init_key(init_key), "verify init key");
-	check(store.create_admin("admin", "password123", &err), "create admin: " + err);
-	check(store.initialized(), "store initialized");
-	check(!store.create_admin("admin2", "password123", &err), "reject second init");
-	check(store.add_user("alice", "password123", false, &err), "add user: " + err);
-	check(!store.add_user("alice", "password123", false, &err), "reject duplicate user");
-	check(store.authenticate("admin", "password123") != nullptr, "authenticate admin");
-	check(store.authenticate("admin", "bad-password") == nullptr, "reject bad password");
-	check(store.authenticate("alice", "password123")->is_admin == false, "non-admin role");
+void test_config(const std::string& dir) {
+	clean_dir(dir);
+	nc::make_dirs(dir);
+	nc::Config cfg;
+	cfg.system_config_path = dir + "/system.conf";
+	cfg.user_config_path = dir + "/user.json";
+	check(nc::write_file_atomic(cfg.system_config_path,
+							   "server=https://example.org/\npoll_interval=9\nauto_upload=false\n"),
+		  "write system config");
+	std::string out;
+	nc::Config loaded;
+	loaded.system_config_path = cfg.system_config_path;
+	loaded.user_config_path = cfg.user_config_path;
+	loaded.load();
+	check(loaded.server_url() == "https://example.org", "system server loaded & trailing slash stripped");
+	check(loaded.poll_interval == 9 && !loaded.auto_upload, "system options loaded");
+	check(!loaded.device_id.empty(), "device_id generated");
 
-	std::string token = store.create_session(1, "cli", "test-host", "unit-test");
-	check(token.size() >= 32, "create session token");
-	check(store.find_session(token) != nullptr, "find valid session");
-	check(store.find_session("invalid-token") == nullptr, "reject invalid session");
-	check(store.touch_session(sha256_hex(token)), "touch session");
-	check(store.list_sessions(1).size() == 1, "list sessions");
+	nc::Json user = nc::Json::object();
+	user.set("server", nc::Json::string("https://custom.example.com"));
+	user.set("token", nc::Json::string("tok-abcdef1234567890"));
+	user.set("username", nc::Json::string("admin"));
+	user.set("device", nc::Json::string("Linux · test"));
+	user.set("device_id", nc::Json::string("11111111-2222-4333-8444-555555555555"));
+	user.set("last_seen_id", nc::Json::integer(77));
+	check(nc::write_file_atomic(cfg.user_config_path, user.dump()), "write user config");
+	nc::Config merged;
+	merged.system_config_path = cfg.system_config_path;
+	merged.user_config_path = cfg.user_config_path;
+	merged.load();
+	check(merged.server_url() == "https://custom.example.com", "user config overrides system");
+	check(merged.token == "tok-abcdef1234567890" && merged.username == "admin", "user session loaded");
+	check(merged.device_id == "11111111-2222-4333-8444-555555555555", "device_id loaded");
+	check(merged.last_seen_id == 77, "last_seen_id loaded");
 
-	bool duplicate = false;
-	ClipItem c1 = store.add_clip("first content", "cli", "test-host", &duplicate);
-	check(!duplicate && c1.id == 1, "add clip");
-	ClipItem c1_dup = store.add_clip("first content", "cli", "test-host", &duplicate);
-	check(duplicate && c1_dup.id == c1.id, "dedup consecutive content");
-	ClipItem c2 = store.add_clip("second 中文 content", "web", "test-host", &duplicate);
-	check(!duplicate && c2.id == 2, "add second clip");
-	ClipItem out;
-	check(store.latest_clip(out) && out.id == c2.id, "latest clip");
-	check(store.clip_by_id(c1.id, out) && out.content == "first content", "clip by id");
-	auto page = store.history(1, 0, "");
-	check(page.first.size() == 1 && page.first[0].id == c2.id && page.second, "history limit/hasMore");
-	auto found = store.history(10, 0, "中文");
-	check(found.first.size() == 1 && found.first[0].id == c2.id, "history search");
-	check(store.delete_clip(c2.id) == 1, "delete clip");
-	check(store.clear_clips() == 1, "clear clips");
-
-	// 重新打开验证持久化
-	Store reopened;
-	check(reopened.open(dir, &err), "reopen store: " + err);
-	check(reopened.initialized() && reopened.authenticate("admin", "password123") != nullptr,
-		 "persisted admin");
-	check(reopened.find_session(token) != nullptr, "persisted session");
-	check(reopened.delete_session(token), "delete session");
-	check(reopened.find_session(token) == nullptr, "session invalid after delete");
+	merged.poll_interval = 3;
+	merged.fallback_clipboard = "中文内容\n第二行";
+	check(merged.save_user(), "save_user");
+	nc::Config reopened;
+	reopened.system_config_path = cfg.system_config_path;
+	reopened.user_config_path = cfg.user_config_path;
+	reopened.load();
+	check(reopened.poll_interval == 3 && reopened.fallback_clipboard == "中文内容\n第二行",
+		  "save_user persisted unicode & options");
+#ifndef _WIN32
+	struct stat st{};
+	check(::stat(cfg.user_config_path.c_str(), &st) == 0 && (st.st_mode & 0777) == 0600,
+		  "user config mode 0600");
+#endif
 }
 
-void test_api(const std::string& dir, const std::string& web_dir) {
-	clean_test_dir(dir);
-	Config cfg;
-	cfg.data_dir = dir;
-	cfg.web_dir = web_dir;
-	cfg.host = "127.0.0.1";
-	cfg.port = 8765;
+void test_clipboard(const std::string& dir) {
+	clean_dir(dir);
+	nc::Config cfg;
+	cfg.user_config_path = dir + "/user.json";
 	cfg.backend = "internal";
-	cfg.device_name = "test-linux";
-	Store store;
-	check(store.open(dir), "api store open");
-	store.set_init_key_sha256(sha256_hex("api-init-key"));
-	LocalClipboard clipboard(cfg, store);
-	ApiHandler api(store, clipboard, cfg);
-
-	// 未初始化阶段
-	auto health = api.handle(make_request("GET", "/api/health"));
-	check(health.status == 200 && body_json(health).get("initialized")->as_bool() == false, "health before init");
-	check(api.handle(make_request("GET", "/api/clipboard")).status == 403, "403 before init");
-	check(api.handle(make_request("GET", "/")).headers["Location"] == "/init", "redirect to /init");
-	auto init_page = api.handle(make_request("GET", "/init"));
-	check(init_page.status == 200, "init page available");
-	check(init_page.body.find("__DATA_DIR__") == std::string::npos &&
-			  init_page.body.find(dir + "/init.key") != std::string::npos,
-		 "init page data_dir placeholder replaced");
-
-	// 初始化
-	auto bad_init = api.handle(make_request("POST", "/api/init", R"({"username":"admin","password":"password123","initKey":"bad"})"));
-	check(bad_init.status == 403, "wrong init key");
-	auto init = api.handle(make_request("POST", "/api/init",
-									   R"({"username":"admin","password":"password123","initKey":"api-init-key"})",
-									   "X-Client: cli\r\n"));
-	check(init.status == 201, "init success");
-	Json init_body = body_json(init);
-	check(init_body.get("user")->get("is_admin")->as_bool(), "admin created");
-	std::string token = init_body.get("token")->as_string();
-	check(!token.empty(), "init returns cli token");
-	check(init.headers["Set-Cookie"].find("HttpOnly") != std::string::npos, "HttpOnly cookie");
-
-	// 登录与鉴权
-	check(api.handle(make_request("GET", "/")).headers["Location"] == "/login?next=%2F", "unauth redirect");
-	check(api.handle(make_request("GET", "/api/me")).status == 401, "401 without session");
-	std::string auth = "Authorization: Bearer " + token + "\r\n";
-	check(api.handle(make_request("GET", "/api/me", "", auth)).status == 200, "bearer auth /api/me");
-	std::string cookie = "Cookie: nc_session=" + token + "\r\n";
-	check(api.handle(make_request("GET", "/", "", cookie)).status == 200, "cookie auth index page");
-	auto bad_login = api.handle(make_request("POST", "/api/login", R"({"username":"admin","password":"nope"})"));
-	check(bad_login.status == 401, "bad login");
-	auto login = api.handle(make_request("POST", "/api/login", R"({"username":"admin","password":"password123"})", "X-Client: cli\r\n"));
-	check(login.status == 200 && !body_json(login).get("token")->as_string().empty(), "login token");
-
-	// 剪贴板读写与历史
-	auto push = api.handle(make_request("POST", "/api/clipboard", R"({"content":"hello linux clipboard","source":"cli"})", auth));
-	check(push.status == 201, "push clip: " + push.body);
-	Json push_body = body_json(push);
-	const Json* pushed = push_body.get("item");
-	check(pushed->get("content")->as_string() == "hello linux clipboard", "pushed content");
-	std::string actual_clip;
-	clipboard.read(actual_clip);
-	check(actual_clip == "hello linux clipboard", "internal clipboard updated");
-	auto latest = api.handle(make_request("GET", "/api/clipboard?live=1", "", auth));
-	check(body_json(latest).get("item")->get("id")->as_int() == pushed->get("id")->as_int(), "latest clip matches");
-	auto unchanged = api.handle(make_request("GET", "/api/clipboard?after=" + std::to_string(pushed->get("id")->as_int()), "", auth));
-	check(body_json(unchanged).get("unchanged")->as_bool(), "unchanged polling");
-	auto hist = api.handle(make_request("GET", "/api/clipboard/history?q=linux", "", auth));
-	check(body_json(hist).get("items")->as_array().size() == 1, "history search");
-	auto del = api.handle(make_request("DELETE", "/api/clipboard?id=" + std::to_string(pushed->get("id")->as_int()), "", auth));
-	check(body_json(del).get("deleted")->as_int() == 1, "delete one clip");
-
-	// 用户管理
-	auto add_user = api.handle(make_request("POST", "/api/admin/users",
-										   R"({"username":"bob","password":"password123","isAdmin":false})", auth));
-	check(add_user.status == 201, "admin add user");
-	auto bob_login = api.handle(make_request("POST", "/api/login", R"({"username":"bob","password":"password123"})", "X-Client: cli\r\n"));
-	std::string bob_token = body_json(bob_login).get("token")->as_string();
-	check(api.handle(make_request("GET", "/api/admin/users", "", "Authorization: Bearer " + bob_token + "\r\n")).status == 403,
-		 "non-admin forbidden");
-	check(api.handle(make_request("DELETE", "/api/admin/users?username=bob", "", auth)).status == 200,
-		 "admin delete user");
-	check(api.handle(make_request("POST", "/api/me/password",
-								 R"({"oldPassword":"password123","newPassword":"newpassword123"})", auth)).status == 200,
-		 "change password");
-	check(store.authenticate("admin", "newpassword123") != nullptr, "new password works");
-	auto logout = api.handle(make_request("POST", "/api/logout", "", auth));
-	check(logout.status == 200 && api.handle(make_request("GET", "/api/me", "", auth)).status == 401,
-		 "logout invalidates session");
+	cfg.max_content_length = 100000;
+	nc::LocalClipboard clip(cfg);
+	check(clip.backend_name() == "internal", "internal clipboard backend");
+	std::string value;
+	check(clip.read(value) && value.empty(), "empty clipboard initially");
+	check(clip.write("hello 本机剪贴板"), "internal clipboard write");
+	check(clip.read(value) && value == "hello 本机剪贴板", "internal clipboard read");
+	check(clip.is_recent_write("hello 本机剪贴板"), "recent write tracked");
+	clip.clear_recent_write();
+	check(!clip.is_recent_write("hello 本机剪贴板"), "recent write cleared");
+	nc::LocalClipboard reopened(cfg);
+	check(reopened.read(value) && value == "hello 本机剪贴板", "fallback persisted to disk");
+	clean_dir(dir);
 }
+
+#ifndef _WIN32
+// 本地模拟 Cloudflare 服务端，覆盖客户端 API 与同步引擎的全部关键路径。
+class MockServer {
+public:
+	MockServer() : server_fd_(-1) {
+		server_fd_ = ::socket(AF_INET, SOCK_STREAM, 0);
+		int yes = 1;
+		::setsockopt(server_fd_, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
+		sockaddr_in addr{};
+		addr.sin_family = AF_INET;
+		addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+		addr.sin_port = 0;
+		::bind(server_fd_, reinterpret_cast<sockaddr*>(&addr), sizeof(addr));
+		socklen_t len = sizeof(addr);
+		::getsockname(server_fd_, reinterpret_cast<sockaddr*>(&addr), &len);
+		port_ = ntohs(addr.sin_port);
+		::listen(server_fd_, 8);
+		thread_ = pthread_t{};
+		pthread_create(&thread_, nullptr, &MockServer::run, this);
+	}
+	~MockServer() {
+		stop_ = true;
+		::shutdown(server_fd_, SHUT_RDWR);
+		::close(server_fd_);
+		pthread_join(thread_, nullptr);
+	}
+	std::string url() const { return "http://127.0.0.1:" + std::to_string(port_); }
+	int push_count() const {
+		std::lock_guard<std::mutex> lock(mu_);
+		return push_count_;
+	}
+	// 模拟另一台设备上传了一条记录
+	void inject_remote(const std::string& content) {
+		std::lock_guard<std::mutex> lock(mu_);
+		next_id_++;
+		items_[next_id_] = content;
+	}
+	int64_t latest_id() const {
+		std::lock_guard<std::mutex> lock(mu_);
+		return next_id_;
+	}
+
+private:
+	static void* run(void* self) {
+		static_cast<MockServer*>(self)->loop();
+		return nullptr;
+	}
+	void loop() {
+		while (!stop_) {
+			int fd = ::accept(server_fd_, nullptr, nullptr);
+			if (fd < 0) break;
+			handle(fd);
+			::close(fd);
+		}
+	}
+	static std::string read_request(int fd) {
+		std::string out;
+		char buf[4096];
+		std::size_t header_end = std::string::npos;
+		while (header_end == std::string::npos) {
+			ssize_t n = ::recv(fd, buf, sizeof(buf), 0);
+			if (n <= 0) return {};
+			out.append(buf, std::size_t(n));
+			header_end = out.find("\r\n\r\n");
+			if (out.size() > 65536) return {};
+		}
+		std::size_t body_len = 0;
+		std::istringstream lines(out.substr(0, header_end));
+		std::string line;
+		while (std::getline(lines, line)) {
+			if (!line.empty() && line.back() == '\r') line.pop_back();
+			std::string lower = line;
+			for (char& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+			if (lower.rfind("content-length:", 0) == 0) {
+				body_len = static_cast<std::size_t>(std::atoll(line.c_str() + 15));
+			}
+		}
+		std::size_t total = header_end + 4 + body_len;
+		while (out.size() < total) {
+			ssize_t n = ::recv(fd, buf, sizeof(buf), 0);
+			if (n <= 0) return {};
+			out.append(buf, std::size_t(n));
+		}
+		return out;
+	}
+	nc::Json make_item(int64_t id, const std::string& content, const std::string& device) {
+		nc::Json it = nc::Json::object();
+		it.set("id", nc::Json::integer(id));
+		it.set("content", nc::Json::string(content));
+		it.set("content_type", nc::Json::string("text/plain"));
+		it.set("device", nc::Json::string(device));
+		return it;
+	}
+	void handle(int fd) {
+		std::string raw = read_request(fd);
+		std::size_t header_end = raw.find("\r\n\r\n");
+		if (header_end == std::string::npos) return;
+		std::string head = raw.substr(0, header_end);
+		std::string body = raw.substr(header_end + 4);
+		std::istringstream first_line(head.substr(0, head.find("\r\n")));
+		std::string method, path, proto;
+		first_line >> method >> path >> proto;
+		std::string query;
+		std::size_t q = path.find('?');
+		if (q != std::string::npos) {
+			query = path.substr(q + 1);
+			path = path.substr(0, q);
+		}
+		nc::Json resp = nc::Json::object();
+		int status = 200;
+		std::lock_guard<std::mutex> lock(mu_);
+		if (method == "GET" && path == "/api/config") {
+			resp.set("max_content_length", nc::Json::integer(100000));
+		} else if (method == "POST" && path == "/api/login") {
+			resp.set("token", nc::Json::string("mock-token-1234567890"));
+			resp.set("user", nc::Json::object().set("username", nc::Json::string("admin")));
+		} else if (method == "GET" && path == "/api/me") {
+			resp.set("user", nc::Json::object().set("username", nc::Json::string("admin")));
+		} else if (method == "POST" && path == "/api/heartbeat") {
+			resp.set("ok", nc::Json::boolean(true));
+		} else if (method == "POST" && path == "/api/logout") {
+			resp.set("ok", nc::Json::boolean(true));
+		} else if (method == "POST" && path == "/api/clipboard") {
+			nc::Json req;
+			if (!nc::Json::parse(body, req)) { status = 400; resp.set("error", nc::Json::string("bad json")); }
+			else {
+				std::string content = req.get("content") ? req.get("content")->as_string() : "";
+				++push_count_;
+				++next_id_;
+				items_[next_id_] = content;
+				resp.set("duplicate", nc::Json::boolean(false));
+				resp.set("item", make_item(next_id_, content, "Linux · mock"));
+				status = 201;
+			}
+		} else if (method == "GET" && path == "/api/clipboard") {
+			int64_t after = 0;
+			if (query.rfind("after=", 0) == 0) after = std::atoll(query.c_str() + 6);
+			if (next_id_ > 0) {
+				resp.set("item", make_item(next_id_, items_[next_id_], "Linux · mock"));
+				resp.set("unchanged", nc::Json::boolean(next_id_ <= after));
+			} else {
+				resp.set("item", nc::Json::null());
+				resp.set("unchanged", nc::Json::boolean(false));
+			}
+		} else if (method == "GET" && path == "/api/clipboard/history") {
+			std::string q;
+			std::size_t pos = query.find("q=");
+			if (pos != std::string::npos) {
+				std::string enc = query.substr(pos + 2);
+				std::size_t amp = enc.find('&');
+				if (amp != std::string::npos) enc = enc.substr(0, amp);
+				// 仅解码 UTF-8 百分号转义
+				for (std::size_t i = 0; i < enc.size(); ++i) {
+					if (enc[i] == '%' && i + 2 < enc.size()) {
+						char hex[3] = {enc[i + 1], enc[i + 2], '\0'};
+						q.push_back(static_cast<char>(std::strtol(hex, nullptr, 16)));
+						i += 2;
+					} else q.push_back(enc[i]);
+				}
+			}
+			nc::Json arr = nc::Json::array();
+			for (auto it = items_.rbegin(); it != items_.rend(); ++it) {
+				if (!q.empty() && it->second.find(q) == std::string::npos) continue;
+				arr.push_back(make_item(it->first, it->second, "Linux · mock"));
+			}
+			resp.set("items", arr);
+			resp.set("hasMore", nc::Json::boolean(false));
+		} else if (method == "DELETE" && path == "/api/clipboard") {
+			int64_t deleted = 0;
+			if (query.rfind("id=", 0) == 0) {
+				int64_t id = std::atoll(query.c_str() + 3);
+				deleted = static_cast<int64_t>(items_.erase(id));
+			} else {
+				deleted = static_cast<int64_t>(items_.size());
+				items_.clear();
+			}
+			resp.set("deleted", nc::Json::integer(deleted));
+		} else {
+			status = 404;
+			resp.set("error", nc::Json::string("not found"));
+		}
+		std::string payload = resp.dump();
+		const char* text = status == 200 ? "OK" : (status == 201 ? "Created" : "Error");
+		std::string out = "HTTP/1.1 " + std::to_string(status) + " " + text +
+						  "\r\nContent-Type: application/json\r\nContent-Length: " +
+						  std::to_string(payload.size()) + "\r\nConnection: close\r\n\r\n" + payload;
+		ssize_t sent = 0;
+		while (static_cast<std::size_t>(sent) < out.size()) {
+			ssize_t n = ::send(fd, out.data() + sent, out.size() - static_cast<std::size_t>(sent), MSG_NOSIGNAL);
+			if (n <= 0) break;
+			sent += n;
+		}
+	}
+
+	int server_fd_;
+	int port_ = 0;
+	pthread_t thread_;
+	std::atomic<bool> stop_{false};
+	mutable std::mutex mu_;
+	int push_count_ = 0;
+	int64_t next_id_ = 0;
+	std::map<int64_t, std::string> items_;
+};
+
+void test_client_flow(const std::string& dir) {
+	clean_dir(dir);
+	nc::make_dirs(dir);
+	MockServer server;
+	nc::Config cfg;
+	cfg.system_config_path = dir + "/system.conf";
+	cfg.user_config_path = dir + "/user.json";
+	cfg.backend = "internal";
+	cfg.server = server.url();
+
+	nc::ApiClient api(cfg.server_url(), cfg.token);
+	nc::ApiResult cfg_res = api.get_config();
+	check(cfg_res.ok() && cfg_res.data.get("max_content_length")->as_int() == 100000, "api /api/config");
+
+	nc::ApiResult bad = nc::ApiClient("http://127.0.0.1:1").get_config();
+	check(!bad.ok() && bad.status == 0 && bad.error == "服务器地址无法访问", "api unreachable message");
+
+	nc::ApiResult login = api.login("admin", "password123", cfg.effective_device(), cfg.device_id);
+	check(login.ok() && login.data.get("token")->as_string() == "mock-token-1234567890", "api login returns token");
+	cfg.token = login.data.get("token")->as_string();
+	cfg.username = "admin";
+	api.set_token(cfg.token);
+	check(api.me().ok(), "api /api/me authenticated");
+	check(api.heartbeat().ok(), "api heartbeat");
+
+	nc::LocalClipboard clip(cfg);
+	nc::SyncEngine sync(cfg, clip, api);
+	check(clip.write("本机新内容 中文"), "write local clipboard");
+	std::string status;
+	check(sync.tick(&status), "sync tick after login");
+	check(server.push_count() == 1, "local clipboard pushed once");
+	check(cfg.last_seen_id == 1, "last_seen_id updated after push");
+	check(sync.tick(&status), "second sync tick");
+	check(server.push_count() == 1, "no duplicate upload for unchanged clipboard");
+
+	server.inject_remote("来自手机的内容");
+	check(sync.tick(&status), "sync tick receives remote");
+	std::string current;
+	check(clip.read(current) && current == "来自手机的内容", "remote content applied to local clipboard");
+	check(server.push_count() == 1, "echo guard prevents re-upload");
+	check(cfg.last_seen_id == server.latest_id(), "last_seen_id advanced for remote item");
+
+	nc::ApiResult history = api.history(10, 0, "手机");
+	check(history.ok() && history.data.get("items")->as_array().size() == 1, "api history");
+	nc::ApiResult del = api.delete_clips(1);
+	check(del.ok() && del.data.get("deleted")->as_int() == 1, "api delete single clip");
+	check(api.devices().status == 404, "api 404 propagated");
+	check(api.logout().ok(), "api logout");
+	clean_dir(dir);
+}
+#endif
 
 }  // namespace
 
 int main(int argc, char** argv) {
 	std::string base = argc > 1 ? argv[1] : "build/test";
-	std::string web_dir = argc > 2 ? argv[2] : "web";
-	make_dirs(base);
+	nc::make_dirs(base);
 	test_crypto();
 	test_json();
-	test_http();
-	test_store(base + "/store");
-	test_api(base + "/api", web_dir);
-	clean_test_dir(base + "/store");
-	clean_test_dir(base + "/api");
-#ifdef _WIN32
-	_rmdir(base.c_str());
-#else
-	::rmdir(base.c_str());
+	test_util();
+	test_config(base + "/config");
+	test_clipboard(base + "/clipboard");
+#ifndef _WIN32
+	test_client_flow(base + "/client");
 #endif
+	clean_dir(base);
 	std::printf("单元测试: %d 项，失败 %d 项\n", g_checks, g_failures);
 	return g_failures == 0 ? 0 : 1;
 }

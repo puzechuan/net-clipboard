@@ -9,14 +9,20 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
 
+#include "../core/util.h"
+
 namespace nc {
 
-LocalClipboard::LocalClipboard(const Config& config, Store& store)
-	: config_(config), store_(store) {
+LocalClipboard::LocalClipboard(const Config& config) : config_(config) {
+	std::size_t slash = config.user_config_path.rfind('/');
+	std::string dir = slash == std::string::npos ? ".config/net-clipboard"
+												: config.user_config_path.substr(0, slash);
+	fallback_path_ = dir + "/fallback.txt";
 	const std::string& mode = config.backend;
 	bool wayland_ready = has_env("WAYLAND_DISPLAY") && command_exists("wl-paste");
 	bool x11_ready = has_env("DISPLAY") && (command_exists("xclip") || command_exists("xsel"));
@@ -258,8 +264,8 @@ bool LocalClipboard::read(std::string& out) {
 		case Kind::Internal: ok = true; break;
 	}
 	if (!ok || value.empty()) {
-		// 外部剪贴板为空或读取失败时返回内置缓冲区，保证服务器始终可用
-		out = store_.fallback_clipboard();
+		// 外部剪贴板为空或读取失败时返回客户端内置缓冲区
+		if (!read_file(fallback_path_, out)) out.clear();
 	} else {
 		out = value;
 	}
@@ -276,12 +282,16 @@ bool LocalClipboard::write(const std::string& text) {
 		case Kind::X11: ok = write_x11(text); break;
 		case Kind::Internal: ok = true; break;
 	}
+	std::size_t slash = fallback_path_.rfind('/');
+	if (slash != std::string::npos) make_dirs(fallback_path_.substr(0, slash));
+	if (!write_file_atomic(fallback_path_, text)) return false;
+#ifndef _WIN32
+	::chmod(fallback_path_.c_str(), 0600);
+#endif
 	if (!ok && active_ != Kind::Internal) {
 		// 图形剪贴板写入失败（如会话断开）时至少更新内置缓冲区
-		store_.set_fallback_clipboard(text);
 		return false;
 	}
-	store_.set_fallback_clipboard(text);
 	{
 		std::lock_guard<std::mutex> lock(recent_mu_);
 		last_written_ = text;

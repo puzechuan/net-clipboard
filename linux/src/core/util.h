@@ -7,6 +7,8 @@ namespace nc {
 
 int64_t now_seconds();
 std::string iso8601(int64_t epoch_seconds);
+std::string trim(const std::string& s);
+std::string url_encode(const std::string& value);
 
 bool valid_username(const std::string& name);
 bool valid_password(const std::string& password);

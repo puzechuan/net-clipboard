@@ -2,6 +2,8 @@
 set -e
 
 if [ "$1" = "purge" ]; then
+	rm -f /etc/default/net-clipboard
+	# 清理旧版服务端遗留的数据目录（不影响用户家目录下的客户端配置）
 	rm -rf /var/lib/net-clipboard
 	if id -u netclipboard >/dev/null 2>&1; then
 		if command -v deluser >/dev/null 2>&1; then

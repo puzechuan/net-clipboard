@@ -2,36 +2,22 @@
 set -e
 
 UNIT=/lib/systemd/system/net-clipboard.service
-DATA_DIR=/var/lib/net-clipboard
 ENVFILE=/etc/default/net-clipboard
 SERVICE_USER="${SUDO_USER:-}"
 
+# 使用 sudo 安装时以桌面用户运行服务，便于访问其 X11/Wayland 剪贴板；
+# 否则以 root 运行（无图形会话时自动使用内置缓冲区）。
 if [ -z "$SERVICE_USER" ] || [ "$SERVICE_USER" = "root" ]; then
-	SERVICE_USER="netclipboard"
+	SERVICE_USER="root"
 fi
 
-# 无桌面用户时创建专用系统账号
-if ! id -u netclipboard >/dev/null 2>&1; then
-	if command -v adduser >/dev/null 2>&1; then
-		adduser --system --group --no-create-home --home "$DATA_DIR" --shell /usr/sbin/nologin netclipboard >/dev/null 2>&1 || true
-	elif command -v useradd >/dev/null 2>&1; then
-		useradd --system --user-group --home-dir "$DATA_DIR" --shell /usr/sbin/nologin netclipboard >/dev/null 2>&1 || true
-	fi
-fi
-
-mkdir -p "$DATA_DIR"
-GROUP="$(id -gn "$SERVICE_USER" 2>/dev/null || echo "$SERVICE_USER")"
-chown "$SERVICE_USER:$GROUP" "$DATA_DIR"
-chmod 750 "$DATA_DIR"
-
-# 服务运行用户：sudo 安装时使用桌面用户以便访问其 X11/Wayland 剪贴板；否则用系统账号
 if grep -q '^User=' "$UNIT"; then
 	sed -i "s/^User=.*/User=$SERVICE_USER/" "$UNIT"
 else
 	sed -i "/^\[Service\]/a User=$SERVICE_USER" "$UNIT"
 fi
 
-# 记录安装环境中的图形会话变量，便于服务读取本机系统剪贴板
+# 记录安装环境中的图形会话变量，供服务读取本机系统剪贴板
 touch "$ENVFILE"
 for name in DISPLAY XAUTHORITY WAYLAND_DISPLAY XDG_RUNTIME_DIR; do
 	value=""
@@ -53,9 +39,9 @@ if [ -d /run/systemd/system ]; then
 fi
 
 echo ""
-echo "net-clipboard 安装完成（服务用户: $SERVICE_USER）"
-echo "  Web 面板: http://127.0.0.1:8765/init"
-echo "  初始化密钥: $DATA_DIR/init.key"
-echo "  终端登录: net-clipboard-cli init  或  net-clipboard-cli login"
-echo "  打印本机剪切板: net-clipboard-cli print"
-echo "  若需访问图形剪切板，请在 /etc/default/net-clipboard 中确认 DISPLAY / XAUTHORITY / WAYLAND_DISPLAY。"
+echo "net-clipboard 客户端安装完成（服务用户: $SERVICE_USER）"
+echo "  默认服务器: https://clipboard.zetai.site（可用 net-clipboard-cli set-server <URL> 修改）"
+echo "  终端登录:   net-clipboard-cli login <用户名>"
+echo "  打印剪切板: net-clipboard-cli print"
+echo "  查看状态:   net-clipboard-cli status"
+echo "  若需访问图形剪贴板，请在 /etc/default/net-clipboard 中确认 DISPLAY / XAUTHORITY / WAYLAND_DISPLAY。"

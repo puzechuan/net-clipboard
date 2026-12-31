@@ -1,26 +1,42 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 namespace nc {
 
+// Linux 客户端配置：系统默认值 + 用户级设置 + 环境变量覆盖。
+// 用户配置以 JSON 保存于 ~/.config/net-clipboard/config.json（0600），
+// 与 Windows 桌面端一样支持自定义服务器地址、设备名与会话令牌。
 struct Config {
-	std::string host = "127.0.0.1";
-	int port = 8765;
-	std::string data_dir = "/var/lib/net-clipboard";
-	std::string web_dir = "/usr/share/net-clipboard/web";
+	std::string server = "https://clipboard.zetai.site";
+	std::string system_config_path = "/etc/net-clipboard.conf";
+	std::string user_config_path;
+	std::string token;
+	std::string username;
+	std::string device;
+	std::string device_id;
+	std::string fallback_clipboard;
 	std::string backend = "auto";  // auto | wayland | x11 | internal
-	int poll_interval = 2;         // 本机剪切板轮询间隔（秒）
+	int poll_interval = 5;
+	bool auto_upload = true;
+	bool auto_download = true;
 	int max_content_length = 100000;
-	std::string init_key_sha256;   // 可选：配置初始化密钥的 SHA-256 摘要
-	std::string device_name;       // 可选：本机展示名，默认取主机名
-	std::string config_path = "/etc/net-clipboard.conf";
-	bool foreground = false;
+	int64_t last_seen_id = 0;
 
-	// 读取 key=value 配置文件（不存在时视为默认配置），随后应用 NC_* 环境变量覆盖
-	bool load(const std::string& path, std::string* error = nullptr);
-	void apply_env();
+	Config();
+
+	// 依次载入系统配置、用户配置与 NC_SERVER / NC_TOKEN 环境变量
+	void load();
+	// 将用户级配置原子写入 user_config_path，权限 0600
+	bool save_user() const;
+
 	std::string server_url() const;
+	std::string effective_device() const;
+	static std::string default_device_name();
+
+private:
+	static std::string default_user_config_path();
 };
 
 }  // namespace nc
