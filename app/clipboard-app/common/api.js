@@ -294,7 +294,8 @@ function request(path, options) {
 				resolve({ ok: false, error: message, status: res.statusCode, unauthorized: unauthorized, data: body });
 			},
 			fail: (err) => {
-				resolve({ ok: false, error: (err && err.errMsg) || "网络请求失败", status: 0, unauthorized: false });
+				// 地址错误、域名解析失败、超时或服务器不可达统一提示
+				resolve({ ok: false, error: "服务器地址无法访问", status: 0, unauthorized: false });
 			},
 		});
 	});
@@ -447,11 +448,11 @@ export function checkServer(server) {
 						resolve({ ok: true });
 					}
 				} else {
-					resolve({ ok: false, error: "服务器响应异常 (" + res.statusCode + ")" });
+					resolve({ ok: false, error: "服务器地址无法访问" });
 				}
 			},
 			fail: (err) => {
-				resolve({ ok: false, error: (err && err.errMsg) || "连接失败" });
+				resolve({ ok: false, error: "服务器地址无法访问" });
 			},
 		});
 	});

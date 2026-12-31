@@ -66,6 +66,7 @@ SettingsDialog::SettingsDialog(ApiClient *api, QWidget *parent)
 #setSpin::up-button, #setSpin::down-button { width: 20px; }
 #setOptionsCard { background: #fafafa; border: 1px solid #e8e8e8; border-radius: 14px; }
 #setNote { font-size: 12px; color: #757575; }
+#setError { font-size: 12px; font-weight: 600; color: #d93025; }
 #setPillPrimary { background: #111111; color: #ffffff; border: none; border-radius: 15px; padding: 7px 20px; font-size: 13px; font-weight: 600; }
 #setPillPrimary:hover { background: #000000; }
 #setPillGhost { background: #ffffff; color: #0b0b0b; border: 1px solid #e3e3e3; border-radius: 15px; padding: 6px 18px; font-size: 13px; font-weight: 600; }
@@ -131,26 +132,67 @@ SettingsDialog::SettingsDialog(ApiClient *api, QWidget *parent)
 	note->setWordWrap(true);
 	root->addWidget(note);
 
+	m_error = new QLabel(this);
+	m_error->setObjectName(QStringLiteral("setError"));
+	m_error->setWordWrap(true);
+	m_error->hide();
+	root->addWidget(m_error);
+
 	auto *buttons = new QHBoxLayout();
 	buttons->setSpacing(10);
 	auto *cancelButton = new QPushButton(QStringLiteral("取消"), this);
 	cancelButton->setObjectName(QStringLiteral("setPillGhost"));
-	auto *saveButton = new QPushButton(QStringLiteral("保存"), this);
-	saveButton->setObjectName(QStringLiteral("setPillPrimary"));
+	m_saveButton = new QPushButton(QStringLiteral("保存"), this);
+	m_saveButton->setObjectName(QStringLiteral("setPillPrimary"));
 	buttons->addStretch(1);
 	buttons->addWidget(cancelButton);
-	buttons->addWidget(saveButton);
+	buttons->addWidget(m_saveButton);
 	root->addLayout(buttons);
 
 	connect(cancelButton, &QPushButton::clicked, this, &QDialog::reject);
-	connect(saveButton, &QPushButton::clicked, this, &SettingsDialog::accept);
+	connect(m_saveButton, &QPushButton::clicked, this, &SettingsDialog::accept);
 }
 
 void SettingsDialog::accept() {
+	if (m_checking) return;
 	auto &settings = AppSettings::instance();
 	QString server = m_server->text().trimmed();
 	while (server.endsWith(QLatin1Char('/')) && server.size() > 1) server.chop(1);
-	m_serverChanged = server != settings.server();
+	const bool changed = server != settings.server();
+	// 修改了服务器地址：先探测新地址是否可访问，不可访问时提示并停留在设置弹窗
+	if (changed && !server.isEmpty() && m_api) {
+		m_checking = true;
+		if (m_saveButton) m_saveButton->setEnabled(false);
+		m_error->setText(QStringLiteral("正在检测服务器…"));
+		m_error->show();
+		const QString oldServer = m_api->server();
+		const QString oldToken = m_api->token();
+		m_api->setServer(server);
+		m_api->setToken(QString());
+		m_api->getConfig([this, server, changed, oldServer, oldToken](const ApiClient::Result &result) {
+			m_checking = false;
+			if (m_saveButton) m_saveButton->setEnabled(true);
+			m_api->setServer(oldServer);
+			m_api->setToken(oldToken);
+			if (result.status == 0) {
+				m_error->setText(QStringLiteral("服务器地址无法访问"));
+				return;
+			}
+			if (!result.ok) {
+				m_error->setText(QStringLiteral("服务器无法使用：") + result.error);
+				return;
+			}
+			m_error->hide();
+			commitSettings(server, changed);
+		});
+		return;
+	}
+	commitSettings(server, changed);
+}
+
+void SettingsDialog::commitSettings(const QString &server, bool changed) {
+	auto &settings = AppSettings::instance();
+	m_serverChanged = changed;
 	settings.setServer(server);
 	const QString previousDeviceName = settings.deviceName();
 	const QString nextDeviceName = m_device->text().trimmed().isEmpty()

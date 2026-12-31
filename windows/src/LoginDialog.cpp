@@ -237,7 +237,9 @@ void LoginDialog::testServer() {
 	setBusy(true, QStringLiteral("正在检测服务器…"));
 	m_api->getConfig([this](const ApiClient::Result &result) {
 		if (!result.ok) {
-			setBusy(false, QStringLiteral("连接失败：") + result.error);
+			// 服务器地址无法访问（域名错误、端口不通、超时等）时直接提示
+			if (result.status == 0) setBusy(false, QStringLiteral("服务器地址无法访问"));
+			else setBusy(false, QStringLiteral("连接失败：") + result.error);
 			return;
 		}
 		applyConfig(result.data);
@@ -291,6 +293,10 @@ void LoginDialog::doLogin() {
 								 m_retriedDevice = true;
 								 AppSettings::instance().regenerateDeviceId();
 								 (*attempt)();
+								 return;
+							 }
+							 if (result.status == 0) {
+								 setBusy(false, QStringLiteral("服务器地址无法访问"));
 								 return;
 							 }
 							 setBusy(false, QStringLiteral("登录失败：") + result.error);

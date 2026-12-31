@@ -59,7 +59,8 @@ void ApiClient::request(const QString &method, const QString &path, const QUrlQu
 		if (!result.ok) {
 			result.error = result.data.value(QStringLiteral("error")).toString();
 			if (result.error.isEmpty()) result.error = reply->errorString();
-			if (result.status == 0) result.error = QStringLiteral("网络连接失败：") + reply->errorString();
+			// 域名解析失败、连接被拒绝、超时或地址格式错误统一提示地址无法访问
+			if (result.status == 0) result.error = QStringLiteral("服务器地址无法访问");
 		}
 		// 登录/换绑邮箱接口的 401 是密码错误（业务错误），退出登录的 401 无需提示过期
 		if (result.unauthorized && !m_token.isEmpty() && path != QLatin1String("/api/login") &&

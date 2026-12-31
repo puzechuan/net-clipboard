@@ -1,10 +1,13 @@
 #pragma once
 
 #include <QDialog>
+#include <QString>
 
 class ApiClient;
 class QCheckBox;
+class QLabel;
 class QLineEdit;
+class QPushButton;
 class QSpinBox;
 
 class SettingsDialog : public QDialog {
@@ -20,6 +23,8 @@ protected:
 	void accept() override;
 
 private:
+	void commitSettings(const QString &server, bool changed);
+
 	ApiClient *m_api;
 	QLineEdit *m_server = nullptr;
 	QLineEdit *m_device = nullptr;
@@ -28,5 +33,8 @@ private:
 	QCheckBox *m_minimize = nullptr;
 	QCheckBox *m_autoStart = nullptr;
 	QSpinBox *m_poll = nullptr;
+	QLabel *m_error = nullptr;
+	QPushButton *m_saveButton = nullptr;
 	bool m_serverChanged = false;
+	bool m_checking = false;
 };
