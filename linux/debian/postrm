@@ -1,0 +1,13 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = "purge" ]; then
+	rm -rf /var/lib/net-clipboard
+	if id -u netclipboard >/dev/null 2>&1; then
+		if command -v deluser >/dev/null 2>&1; then
+			deluser --system netclipboard >/dev/null 2>&1 || true
+		elif command -v userdel >/dev/null 2>&1; then
+			userdel netclipboard >/dev/null 2>&1 || true
+		fi
+	fi
+fi

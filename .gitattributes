@@ -1,0 +1,2 @@
+# Linux 服务的脚本与源码在任意平台均保持 LF 行尾，避免 Windows CRLF 导致 /bin/sh 执行失败
+/linux/** text eol=lf

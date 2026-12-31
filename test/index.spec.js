@@ -203,6 +203,7 @@ describe("公开接口与页面策略", () => {
 			"clipboard_arm32.apk",
 			"clipboard_x86.apk",
 			"ZETAIClipboard-Setup.exe",
+			"net-clipboard_1.0.0_amd64.deb",
 		]) {
 			expect(downloadHtml).toContain(`/releases/download/v1.0.0/${file}`);
 		}
@@ -210,11 +211,13 @@ describe("公开接口与页面策略", () => {
 		const cnDownload = await SELF.fetch("http://example.com/download", { cf: { country: "CN" } });
 		const cnHtml = await cnDownload.text();
 		expect(cnHtml).toContain("https://gitee.com/kiopu/net-clipboard/releases/download/v1.0.0/clipboard_arm64.apk");
+		expect(cnHtml).toContain("https://gitee.com/kiopu/net-clipboard/releases/download/v1.0.0/net-clipboard_1.0.0_amd64.deb");
 		expect(cnHtml).not.toContain("github.com/puzechuan/net-clipboard/releases");
 		const usDownload = await SELF.fetch("http://example.com/download", { cf: { country: "US" } });
 		const usHtml = await usDownload.text();
 		expect(usHtml).toContain("https://github.com/puzechuan/net-clipboard/releases/download/v1.0.0/clipboard_arm64.apk");
 		expect(usHtml).toContain("https://github.com/puzechuan/net-clipboard/releases/download/v1.0.0/ZETAIClipboard-Setup.exe");
+		expect(usHtml).toContain("https://github.com/puzechuan/net-clipboard/releases/download/v1.0.0/net-clipboard_1.0.0_amd64.deb");
 		expect(usHtml).not.toContain("gitee.com");
 
 		// 登录页提供下载页入口

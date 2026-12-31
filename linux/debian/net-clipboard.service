@@ -1,0 +1,15 @@
+[Unit]
+Description=ZETAI Clipboard Linux Local Server
+After=network.target
+
+[Service]
+Type=simple
+EnvironmentFile=-/etc/default/net-clipboard
+ExecStart=/usr/bin/net-clipboardd --foreground --config /etc/net-clipboard.conf
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=true
+ReadWritePaths=/var/lib/net-clipboard
+
+[Install]
+WantedBy=multi-user.target

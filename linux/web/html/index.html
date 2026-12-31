@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+	<meta charset="UTF-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<title>本机剪切板 · ZETAI剪切板</title>
+	<link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+	<header class="topbar">
+		<div class="brand">
+			<span class="brand-mark" aria-hidden="true">
+				<svg viewBox="0 0 64 64" width="24" height="24"><rect x="20" y="16" width="24" height="32" rx="5" fill="none" stroke="currentColor" stroke-width="4"/><rect x="26" y="12" width="12" height="8" rx="3" fill="currentColor"/><path d="M27 30h10M27 37h10" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>
+			</span>
+			<div><strong>ZETAI剪切板</strong><small>Linux 本机服务</small></div>
+		</div>
+		<div class="account">
+			<span>已登录 <strong id="userName">...</strong></span>
+			<button id="logoutBtn" class="btn small" type="button">退出登录</button>
+		</div>
+	</header>
+
+	<main class="container">
+		<div class="grid">
+			<section class="card">
+				<div class="section-head spread">
+					<div><h2>本机剪切板</h2><p id="clipMeta" class="hint" style="margin: 6px 0 0;">正在读取…</p></div>
+					<span id="backendBadge" class="badge"><span class="dot"></span><span id="backendName">-</span></span>
+				</div>
+				<textarea id="currentText" spellcheck="false" placeholder="本机剪切板暂无内容，可在下方输入后写入"></textarea>
+				<div class="row" style="margin-top: 14px;">
+					<button id="refreshBtn" class="btn" type="button">刷新</button>
+					<button id="writeBtn" class="btn primary" type="button">写入本机剪切板</button>
+					<button id="copyBtn" class="btn" type="button">复制到浏览器剪贴板</button>
+				</div>
+			</section>
+
+			<aside class="card">
+				<h3>终端登录与打印</h3>
+				<ul class="cmd-list">
+					<li>终端登录<br /><code>net-clipboard-cli login</code></li>
+					<li>打印本机剪切板<br /><code>net-clipboard-cli print</code></li>
+					<li>写入本机剪切板<br /><code>echo hello | net-clipboard-cli set</code></li>
+					<li>查看历史<br /><code>net-clipboard-cli history</code></li>
+				</ul>
+				<hr style="border: none; border-top: 1px solid var(--border); margin: 18px 0;" />
+				<p id="configInfo" class="hint">服务配置加载中…</p>
+			</aside>
+		</div>
+
+		<section class="card history-card">
+			<div class="section-head spread">
+				<h2>剪切板历史</h2>
+				<div class="history-tools">
+					<input id="searchInput" placeholder="搜索内容或来源…" />
+					<button id="clearBtn" class="btn danger" type="button">清空全部</button>
+				</div>
+			</div>
+			<div id="historyList" class="history-list"></div>
+			<div class="row" style="margin-top: 16px;">
+				<button id="moreBtn" class="btn small hidden" type="button">加载更多</button>
+				<span id="historyMeta" class="hint"></span>
+			</div>
+		</section>
+	</main>
+
+	<div id="toast" class="toast hidden"></div>
+	<script src="/js/app.js"></script>
+</body>
+</html>
