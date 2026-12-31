@@ -32,6 +32,13 @@ void SyncEngine::mark_remote_write(const std::string& text) {
 	clipboard_.clear_recent_write();
 }
 
+void SyncEngine::reset_state() {
+	last_uploaded_.clear();
+	remote_write_text_.clear();
+	remote_write_at_ms_ = 0;
+	has_baseline_ = false;
+}
+
 bool SyncEngine::in_echo_guard(const std::string& text) const {
 	if (text.empty() || remote_write_text_.empty()) return false;
 	return text == remote_write_text_ && remote_write_at_ms_ > 0 &&

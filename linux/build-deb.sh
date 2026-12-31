@@ -31,14 +31,16 @@ CORE_SOURCES=(
 	"$ROOT/src/core/json.cpp"
 	"$ROOT/src/core/util.cpp"
 	"$ROOT/src/core/config.cpp"
+	"$ROOT/src/core/http.cpp"
 )
 
-echo "编译 net-clipboardd（客户端同步守护进程）..."
+echo "编译 net-clipboardd（客户端同步守护进程 + 本地 Web 面板）..."
 "$CXX" $CXXFLAGS \
 	"${CORE_SOURCES[@]}" \
 	"$ROOT/src/client/clipboard.cpp" \
 	"$ROOT/src/client/api.cpp" \
 	"$ROOT/src/client/sync.cpp" \
+	"$ROOT/src/client/panel.cpp" \
 	"$ROOT/src/client/daemon.cpp" \
 	-o "$WORK/net-clipboardd"
 
@@ -58,6 +60,9 @@ fi
 mkdir -p "$WORK/pkg/DEBIAN"
 install -Dm755 "$WORK/net-clipboardd" "$WORK/pkg/usr/bin/net-clipboardd"
 install -Dm755 "$WORK/net-clipboard-cli" "$WORK/pkg/usr/bin/net-clipboard-cli"
+for asset in index.html app.css app.js; do
+	install -Dm644 "$ROOT/web/$asset" "$WORK/pkg/usr/share/net-clipboard/web/$asset"
+done
 install -Dm644 "$ROOT/debian/net-clipboard.conf" "$WORK/pkg/etc/net-clipboard.conf"
 install -Dm644 "$ROOT/debian/net-clipboard.service" "$WORK/pkg/lib/systemd/system/net-clipboard.service"
 
@@ -73,3 +78,4 @@ dpkg-deb --build --root-owner-group "$WORK/pkg" "$DEB"
 echo "已生成: $DEB"
 echo "安装: sudo dpkg -i $DEB"
 echo "登录: net-clipboard-cli login <用户名>"
+echo "面板: net-clipboard-cli panel（默认 http://127.0.0.1:8765/）"

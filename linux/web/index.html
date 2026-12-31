@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+	<meta charset="UTF-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1" />
+	<title>ZETAI剪切板 · Linux 客户端</title>
+	<link rel="stylesheet" href="/app.css" />
+</head>
+<body>
+	<div class="backdrop"></div>
+
+	<header class="topbar">
+		<div class="brand">
+			<span class="brand-mark" aria-hidden="true">
+				<svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+					<rect x="6" y="4" width="12" height="17" rx="3" stroke="currentColor" stroke-width="1.8" />
+					<rect x="9" y="2" width="6" height="4" rx="2" fill="currentColor" />
+					<path d="M9.5 11h5M9.5 14.5h5M9.5 18h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+				</svg>
+			</span>
+			<div class="brand-text">
+				<strong>ZETAI剪切板</strong>
+				<span class="brand-sub">Linux 客户端面板 <span id="versionTag" class="version-tag"></span></span>
+			</div>
+		</div>
+		<div class="top-actions">
+			<span id="connPill" class="pill">检测中…</span>
+			<span id="devicePill" class="pill subtle">Linux 客户端</span>
+		</div>
+	</header>
+
+	<main class="layout">
+		<section id="loginView" class="card login-card hidden">
+			<div class="card-head">
+				<div>
+					<h2>连接并登录</h2>
+					<p class="muted">用 ZETAI 剪切板账号登录云端服务。登录后，本机剪切板会自动与手机、Windows 和其他设备双向同步。</p>
+				</div>
+			</div>
+			<form id="loginForm" class="form">
+				<label class="field">
+					<span>服务器地址</span>
+					<input id="loginServer" type="url" placeholder="https://clipboard.zetai.site" autocomplete="off" required />
+				</label>
+				<div class="grid-2">
+					<label class="field">
+						<span>用户名</span>
+						<input id="loginUsername" type="text" autocomplete="username" required />
+					</label>
+					<label class="field">
+						<span>密码</span>
+						<input id="loginPassword" type="password" autocomplete="current-password" required />
+					</label>
+				</div>
+				<label class="field">
+					<span>本机设备名称（可选）</span>
+					<input id="loginDevice" type="text" placeholder="Linux · 主机名" />
+				</label>
+				<div class="form-actions">
+					<button class="btn primary" type="submit" id="loginBtn">登录</button>
+					<span id="loginMsg" class="form-msg"></span>
+				</div>
+			</form>
+			<div class="hint-box">
+				<strong>终端也可以操作</strong>
+				<code>net-clipboard-cli login &lt;用户名&gt;</code>
+				<code>net-clipboard-cli set-server &lt;URL&gt;</code>
+				<code>net-clipboard-cli print</code>
+			</div>
+		</section>
+
+		<div id="appView" class="hidden">
+			<section class="summary card">
+				<div class="summary-item"><span class="label">当前账号</span><strong id="sumUser">—</strong></div>
+				<div class="summary-item"><span class="label">服务器</span><strong id="sumServer" class="mono">—</strong></div>
+				<div class="summary-item"><span class="label">本机剪切板后端</span><strong id="sumBackend">—</strong></div>
+				<div class="summary-item"><span class="label">设备</span><strong id="sumDevice">—</strong></div>
+			</section>
+
+			<div class="columns">
+				<div class="col-main">
+					<section class="card">
+						<div class="card-head">
+							<div>
+								<h2>本机剪切板</h2>
+								<p class="muted">后台每 <span id="pollHint">5</span> 秒自动同步一次，也可以在这里直接查看与写入。</p>
+							</div>
+							<span class="tag">实时</span>
+						</div>
+						<div class="clip-box">
+							<div class="clip-bar">
+								<span class="tag">当前内容</span>
+								<span id="clipMeta" class="muted small"></span>
+							</div>
+							<pre id="localClip" class="clip-content empty">（空）</pre>
+						</div>
+						<div class="btn-row">
+							<button class="btn" id="refreshClipBtn" type="button">刷新</button>
+							<button class="btn" id="syncNowBtn" type="button">立即同步</button>
+							<button class="btn" id="pullLatestBtn" type="button">拉取云端最新到本机</button>
+							<button class="btn" id="copyLocalBtn" type="button">复制内容</button>
+						</div>
+						<div class="compose">
+							<label class="field">
+								<span>写入本机剪切板</span>
+								<textarea id="pushInput" rows="4" placeholder="输入要写入本机剪切板的内容…"></textarea>
+							</label>
+							<div class="btn-row">
+								<button class="btn primary" id="pushSyncBtn" type="button">写入并同步到云端</button>
+								<button class="btn" id="pushLocalBtn" type="button">仅写入本机</button>
+							</div>
+						</div>
+					</section>
+
+					<section class="card">
+						<div class="card-head">
+							<div>
+								<h2>云端历史</h2>
+								<p class="muted">账号下所有设备上传的剪贴板记录。</p>
+							</div>
+							<button class="btn small danger" id="clearHistoryBtn" type="button">清空历史</button>
+						</div>
+						<form id="searchForm" class="search-row">
+							<input id="searchInput" type="search" placeholder="搜索内容或设备名称" />
+							<button class="btn" type="submit">搜索</button>
+						</form>
+						<div id="historyList" class="list"></div>
+						<div class="load-more hidden" id="loadMoreWrap">
+							<button class="btn" id="loadMoreBtn" type="button">加载更多</button>
+						</div>
+					</section>
+				</div>
+
+				<aside class="col-side">
+					<section class="card">
+						<div class="card-head">
+							<div>
+								<h2>已登录设备</h2>
+								<p class="muted" id="deviceCount">—</p>
+							</div>
+						</div>
+						<div id="deviceList" class="list compact"></div>
+					</section>
+
+					<section class="card">
+						<div class="card-head">
+							<div>
+								<h2>客户端设置</h2>
+								<p class="muted">与终端命令共用同一份本地配置。</p>
+							</div>
+						</div>
+						<form id="configForm" class="form">
+							<label class="field">
+								<span>设备名称</span>
+								<input id="cfgDevice" type="text" placeholder="Linux · 主机名" />
+							</label>
+							<div class="grid-2">
+								<label class="field">
+									<span>轮询间隔（秒）</span>
+									<input id="cfgPoll" type="number" min="1" max="300" />
+								</label>
+								<label class="field">
+									<span>剪贴板后端</span>
+									<select id="cfgBackend">
+										<option value="auto">auto</option>
+										<option value="wayland">wayland</option>
+										<option value="x11">x11</option>
+										<option value="internal">internal</option>
+									</select>
+								</label>
+							</div>
+							<label class="field">
+								<span>内容上限（字节）</span>
+								<input id="cfgMax" type="number" min="1" max="1000000" />
+							</label>
+							<label class="check"><input id="cfgAutoUpload" type="checkbox" /><span>自动上传本机剪贴板变化</span></label>
+							<label class="check"><input id="cfgAutoDownload" type="checkbox" /><span>自动接收云端更新到本机</span></label>
+							<div class="btn-row">
+								<button class="btn primary" type="submit">保存设置</button>
+								<button class="btn" id="regenDeviceBtn" type="button">重置设备 ID</button>
+							</div>
+						</form>
+						<div class="divider"></div>
+						<form id="serverForm" class="form">
+							<label class="field">
+								<span>服务器地址</span>
+								<input id="cfgServer" type="url" placeholder="https://clipboard.zetai.site" />
+							</label>
+							<p class="muted small">切换服务器会清除当前登录状态，需要重新登录。</p>
+							<div class="btn-row"><button class="btn" type="submit">保存服务器地址</button></div>
+						</form>
+						<div class="divider"></div>
+						<div class="btn-row"><button class="btn danger" id="logoutBtn" type="button">退出登录</button></div>
+					</section>
+
+					<section class="card mini">
+						<div class="card-head"><div><h2>终端命令</h2></div></div>
+						<ul class="cmd-list">
+							<li><code>net-clipboard-cli print</code><span>打印本机剪贴板原文</span></li>
+							<li><code>echo "文本" | net-clipboard-cli set</code><span>写入并同步到云端</span></li>
+							<li><code>net-clipboard-cli history</code><span>查看云端历史记录</span></li>
+							<li><code>net-clipboard-cli status</code><span>查看连接与登录状态</span></li>
+						</ul>
+					</section>
+				</aside>
+			</div>
+		</div>
+	</main>
+
+	<div id="toast" class="toast hidden"></div>
+	<script src="/app.js"></script>
+</body>
+</html>

@@ -22,9 +22,11 @@
 
 #include "../src/client/api.h"
 #include "../src/client/clipboard.h"
+#include "../src/client/panel.h"
 #include "../src/client/sync.h"
 #include "../src/core/config.h"
 #include "../src/core/crypto.h"
+#include "../src/core/http.h"
 #include "../src/core/json.h"
 #include "../src/core/util.h"
 
@@ -86,6 +88,28 @@ void test_json() {
 		  "json surrogate pair");
 	check(!nc::Json::parse("{\"broken\":", parsed, &err), "json reject malformed");
 	check(nc::sanitize_utf8("a\xFF" "b") == "a\xEF\xBF\xBD" "b", "sanitize utf8");
+}
+
+void test_http() {
+	nc::HttpRequest req;
+	std::string err;
+	std::string raw =
+		"POST /api/history?limit=5&q=%E4%B8%AD%E6%96%87&empty= HTTP/1.1\r\n"
+		"Host: 127.0.0.1:8765\r\nContent-Length: 11\r\nX-Test: a\r\n\r\nhello world";
+	check(nc::parse_http_request(raw, req, &err), "http parse: " + err);
+	check(req.method == "POST" && req.path == "/api/history", "http request line");
+	check(req.query_param("limit") == "5" && req.query_param("q") == "中文", "http query decode");
+	check(req.header("x-test") == "a" && req.header("X-TEST") == "a", "http header case-insensitive");
+	check(req.body == "hello world", "http body content-length");
+	check(!nc::parse_http_request("GET / HTTP/1.1\r\nBadHeader\r\n\r\n", req, &err),
+		  "http reject malformed header");
+	nc::Json obj = nc::Json::object();
+	obj.set("ok", nc::Json::boolean(true));
+	std::string resp = nc::HttpResponse::json(201, obj).serialize();
+	check(resp.rfind("HTTP/1.1 201 Created\r\n", 0) == 0, "http response status line");
+	check(resp.find("Content-Type: application/json") != std::string::npos, "http response json header");
+	check(resp.find("\r\n\r\n{\"ok\":true}") != std::string::npos, "http response body");
+	check(nc::url_decode("a%20b+c%2F") == "a b c/", "url_decode");
 }
 
 void test_util() {
@@ -370,6 +394,15 @@ private:
 				items_.clear();
 			}
 			resp.set("deleted", nc::Json::integer(deleted));
+		} else if (method == "GET" && path == "/api/clipboard/devices") {
+			nc::Json arr = nc::Json::array();
+			nc::Json d = nc::Json::object();
+			d.set("device", nc::Json::string("Linux · mock"));
+			d.set("client", nc::Json::string("linux"));
+			d.set("device_id", nc::Json::string("11111111-2222-4333-8444-555555555555"));
+			d.set("current", nc::Json::boolean(true));
+			arr.push_back(d);
+			resp.set("devices", arr);
 		} else {
 			status = 404;
 			resp.set("error", nc::Json::string("not found"));
@@ -443,8 +476,195 @@ void test_client_flow(const std::string& dir) {
 	check(history.ok() && history.data.get("items")->as_array().size() == 1, "api history");
 	nc::ApiResult del = api.delete_clips(1);
 	check(del.ok() && del.data.get("deleted")->as_int() == 1, "api delete single clip");
-	check(api.devices().status == 404, "api 404 propagated");
+	check(api.devices().ok() && api.devices().data.get("devices")->as_array().size() == 1,
+		  "api devices lists linux client");
+	check(api.request("GET", "/api/unknown").status == 404, "api 404 propagated");
 	check(api.logout().ok(), "api logout");
+	clean_dir(dir);
+}
+
+// 通过原始 socket 访问本地面板，验证 HTTP 层与全部面板接口
+struct TestReply {
+	int status = 0;
+	std::string body;
+	std::string raw;
+};
+
+TestReply test_http_call(int port, const std::string& method, const std::string& path,
+						 const std::string& body = "", bool panel_header = true,
+						 const std::string& host = "") {
+	TestReply reply;
+	int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+	if (fd < 0) return reply;
+	sockaddr_in addr{};
+	addr.sin_family = AF_INET;
+	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	addr.sin_port = htons(static_cast<uint16_t>(port));
+	if (::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
+		::close(fd);
+		return reply;
+	}
+	std::string req = method + " " + path + " HTTP/1.1\r\n";
+	req += "Host: " + (host.empty() ? "127.0.0.1:" + std::to_string(port) : host) + "\r\n";
+	if (panel_header) req += "X-NC-Panel: 1\r\n";
+	if (!body.empty()) {
+		req += "Content-Type: application/json\r\nContent-Length: " + std::to_string(body.size()) + "\r\n";
+	}
+	req += "\r\n" + body;
+	std::size_t sent = 0;
+	while (sent < req.size()) {
+		ssize_t n = ::send(fd, req.data() + sent, req.size() - sent, MSG_NOSIGNAL);
+		if (n <= 0) break;
+		sent += static_cast<std::size_t>(n);
+	}
+	char buf[4096];
+	while (true) {
+		ssize_t n = ::recv(fd, buf, sizeof(buf), 0);
+		if (n <= 0) break;
+		reply.raw.append(buf, static_cast<std::size_t>(n));
+	}
+	::close(fd);
+	std::size_t header_end = reply.raw.find("\r\n\r\n");
+	if (header_end != std::string::npos) {
+		std::string line = reply.raw.substr(0, reply.raw.find("\r\n"));
+		std::size_t sp = line.find(' ');
+		reply.status = sp == std::string::npos ? 0 : std::atoi(line.c_str() + sp + 1);
+		reply.body = reply.raw.substr(header_end + 4);
+	}
+	return reply;
+}
+
+void test_panel(const std::string& dir) {
+	clean_dir(dir);
+	nc::make_dirs(dir + "/web");
+	MockServer server;
+	nc::Config cfg;
+	cfg.system_config_path = dir + "/system.conf";
+	cfg.user_config_path = dir + "/user.json";
+	cfg.backend = "internal";
+	cfg.server = server.url();
+	check(nc::write_file_atomic(dir + "/web/index.html", "<!doctype html><title>ZETAI Panel</title>"),
+		  "write panel index");
+	check(nc::write_file_atomic(dir + "/web/app.css", "body{}"), "write panel css");
+	check(nc::write_file_atomic(dir + "/web/app.js", "console.log('ok');"), "write panel js");
+
+	nc::ApiClient api(cfg.server_url(), cfg.token);
+	nc::LocalClipboard clip(cfg);
+	nc::SyncEngine sync(cfg, clip, api);
+	std::mutex mu;
+	nc::PanelServer panel(cfg, clip, api, sync, mu, dir + "/web");
+	std::string err;
+	check(panel.start(0, &err), "panel start: " + err);
+	int port = panel.port();
+	check(port > 0, "panel ephemeral port");
+
+	TestReply page = test_http_call(port, "GET", "/", "", false);
+	check(page.status == 200 && page.body.find("ZETAI Panel") != std::string::npos,
+		  "panel serves index.html");
+	TestReply css = test_http_call(port, "GET", "/app.css", "", false);
+	check(css.status == 200 && css.raw.find("text/css") != std::string::npos, "panel serves app.css");
+	TestReply no_header = test_http_call(port, "GET", "/api/status", "", false);
+	check(no_header.status == 403, "panel api requires X-NC-Panel header");
+	TestReply bad_host = test_http_call(port, "GET", "/api/status", "", true, "evil.example.com");
+	check(bad_host.status == 403, "panel rejects non-loopback Host");
+
+	nc::Json st_json;
+	TestReply st = test_http_call(port, "GET", "/api/status?probe=1");
+	check(st.status == 200 && nc::Json::parse(st.body, st_json), "panel status json");
+	check(!st_json.get("logged_in")->as_bool(), "panel status logged out initially");
+	check(st_json.get("server_ok") && st_json.get("server_ok")->as_bool(), "panel probe server ok");
+	check(st_json.get("clipboard_backend")->as_string() == "internal", "panel clipboard backend");
+
+	nc::Json login_body = nc::Json::object();
+	login_body.set("server", nc::Json::string(server.url()));
+	login_body.set("username", nc::Json::string("admin"));
+	login_body.set("password", nc::Json::string("password123"));
+	login_body.set("device", nc::Json::string("Linux · panel"));
+	TestReply login = test_http_call(port, "POST", "/api/login", login_body.dump());
+	check(login.status == 200, "panel login ok");
+	check(!cfg.token.empty() && cfg.username == "admin" && cfg.effective_device() == "Linux · panel",
+		  "panel login saves session & device");
+	check(api.me().ok(), "panel login token valid");
+
+	nc::Json push_body = nc::Json::object();
+	push_body.set("content", nc::Json::string("来自面板的内容 中文"));
+	TestReply push = test_http_call(port, "POST", "/api/clipboard", push_body.dump());
+	check(push.status == 200 && server.push_count() == 1, "panel push syncs to cloud");
+	std::string local;
+	check(clip.read(local) && local == "来自面板的内容 中文", "panel push writes local clipboard");
+	check(cfg.last_seen_id == 1, "panel push advances last_seen_id");
+
+	nc::Json local_body = nc::Json::object();
+	local_body.set("content", nc::Json::string("仅本机历史内容"));
+	TestReply local_res = test_http_call(port, "POST", "/api/clipboard/local", local_body.dump());
+	check(local_res.status == 200, "panel local clipboard write");
+	std::string status_text;
+	check(sync.tick(&status_text) && server.push_count() == 1, "panel local write not re-uploaded");
+
+	server.inject_remote("云端最新来自手机");
+	TestReply pull = test_http_call(port, "POST", "/api/clipboard/pull");
+	check(pull.status == 200 && clip.read(local) && local == "云端最新来自手机",
+		  "panel pull latest to local");
+
+	nc::Json hist_json;
+	TestReply hist = test_http_call(port, "GET", "/api/history?limit=10");
+	check(hist.status == 200 && nc::Json::parse(hist.body, hist_json) && hist_json.get("items") &&
+			  hist_json.get("items")->as_array().size() >= 2,
+		  "panel history lists records");
+
+	nc::Json dev_json;
+	TestReply devs = test_http_call(port, "GET", "/api/devices");
+	check(devs.status == 200 && nc::Json::parse(devs.body, dev_json) && dev_json.get("devices") &&
+			  dev_json.get("devices")->as_array().size() == 1 &&
+			  dev_json.get("devices")->as_array().front().get("client")->as_string() == "linux",
+		  "panel devices shows linux client");
+
+	nc::Json del_json;
+	TestReply del = test_http_call(port, "DELETE", "/api/history?id=1");
+	check(del.status == 200 && nc::Json::parse(del.body, del_json) &&
+			  del_json.get("deleted")->as_int() == 1,
+		  "panel delete history record");
+
+	nc::Json cfg_body = nc::Json::object();
+	cfg_body.set("device", nc::Json::string("Linux · panel-2"));
+	cfg_body.set("poll_interval", nc::Json::integer(7));
+	cfg_body.set("auto_upload", nc::Json::boolean(false));
+	TestReply cfg_res = test_http_call(port, "POST", "/api/config", cfg_body.dump());
+	check(cfg_res.status == 200 && cfg.device == "Linux · panel-2" && cfg.poll_interval == 7 &&
+			  !cfg.auto_upload,
+		  "panel config update");
+	nc::Config reopened;
+	reopened.system_config_path = cfg.system_config_path;
+	reopened.user_config_path = cfg.user_config_path;
+	reopened.load();
+	check(reopened.device == "Linux · panel-2" && reopened.poll_interval == 7 && !reopened.auto_upload &&
+			  reopened.panel_port == cfg.panel_port,
+		  "panel config persisted");
+
+	nc::Json bad_cfg = nc::Json::object();
+	bad_cfg.set("backend", nc::Json::string("bogus"));
+	check(test_http_call(port, "POST", "/api/config", bad_cfg.dump()).status == 400,
+		  "panel rejects invalid backend");
+
+	TestReply logout = test_http_call(port, "POST", "/api/logout");
+	check(logout.status == 200 && cfg.token.empty(), "panel logout clears token");
+	check(test_http_call(port, "GET", "/api/history").status == 401, "panel history requires login");
+
+	nc::Json srv_body = nc::Json::object();
+	srv_body.set("server", nc::Json::string("https://other.example.com/"));
+	TestReply srv = test_http_call(port, "POST", "/api/set-server", srv_body.dump());
+	check(srv.status == 200 && cfg.server_url() == "https://other.example.com",
+		  "panel set server normalized");
+
+	nc::Json back = nc::Json::object();
+	back.set("server", nc::Json::string(server.url()));
+	test_http_call(port, "POST", "/api/set-server", back.dump());
+	TestReply probe = test_http_call(port, "GET", "/api/status?probe=1");
+	check(probe.status == 200 && nc::Json::parse(probe.body, st_json) &&
+			  st_json.get("server_ok")->as_bool(),
+		  "panel probe after restoring server");
+
+	panel.stop();
 	clean_dir(dir);
 }
 #endif
@@ -456,11 +676,13 @@ int main(int argc, char** argv) {
 	nc::make_dirs(base);
 	test_crypto();
 	test_json();
+	test_http();
 	test_util();
 	test_config(base + "/config");
 	test_clipboard(base + "/clipboard");
 #ifndef _WIN32
 	test_client_flow(base + "/client");
+	test_panel(base + "/panel");
 #endif
 	clean_dir(base);
 	std::printf("单元测试: %d 项，失败 %d 项\n", g_checks, g_failures);

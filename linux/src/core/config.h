@@ -23,6 +23,9 @@ struct Config {
 	bool auto_download = true;
 	int max_content_length = 100000;
 	int64_t last_seen_id = 0;
+	// 本地 Web 面板（仅监听 127.0.0.1，修改端口后需重启 net-clipboardd）
+	bool panel_enabled = true;
+	int panel_port = 8765;
 
 	Config();
 

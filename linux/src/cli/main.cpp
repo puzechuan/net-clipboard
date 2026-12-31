@@ -37,12 +37,13 @@ void print_help() {
 		"  -v, --version        显示版本\n\n"
 		"命令:\n"
 		"  set-server <URL>           设置并保存服务器地址（切换后需重新登录）\n"
-		"  config [键] [值]           查看或修改客户端配置（server/device/poll_interval/auto_upload/auto_download/max_content_length/backend）\n"
+		"  config [键] [值]           查看或修改客户端配置（server/device/poll_interval/auto_upload/auto_download/max_content_length/backend/panel_enabled/panel_port）\n"
 		"  login <用户名> [--password <密码>] [--device <名称>]\n"
 		"                             登录 Cloudflare 服务并保存会话令牌\n"
 		"  logout                     退出登录并清除本地令牌\n"
 		"  whoami                     查看当前登录账号\n"
 		"  status                     查看服务器连通性、登录状态与本机剪贴板后端\n"
+		"  panel [--open]             显示本地 Web 面板地址（--open 调用浏览器打开）\n"
 		"  print [--id N]             打印本机剪切板原文（--id 打印云端指定记录）\n"
 		"  set [文本]                 将文本或标准输入写入本机剪贴板并同步到服务器\n"
 		"  sync                       立即执行一次双向同步\n"
@@ -54,6 +55,7 @@ void print_help() {
 		"示例:\n"
 		"  net-clipboard-cli set-server https://clipboard.zetai.site\n"
 		"  net-clipboard-cli login admin\n"
+		"  net-clipboard-cli panel --open\n"
 		"  net-clipboard-cli print\n"
 		"  echo 'hello' | net-clipboard-cli set\n",
 		kVersion);
@@ -124,12 +126,13 @@ void show_config(const nc::Config& cfg, const std::string& key) {
 		masked_token = cfg.token.substr(0, 6) + "****" + cfg.token.substr(cfg.token.size() > 10 ? cfg.token.size() - 4 : 0);
 	}
 	if (key.empty()) {
-		std::printf("服务器地址: %s\n登录账号:   %s\n会话令牌:   %s\n设备名称:   %s\n设备 ID:    %s\n剪贴板后端: %s\n轮询间隔:   %d 秒\n自动上传:   %s\n自动下载:   %s\n内容上限:   %d\n最后记录:   %lld\n",
+		std::printf("服务器地址: %s\n登录账号:   %s\n会话令牌:   %s\n设备名称:   %s\n设备 ID:    %s\n剪贴板后端: %s\n轮询间隔:   %d 秒\n自动上传:   %s\n自动下载:   %s\n内容上限:   %d\n最后记录:   %lld\nWeb 面板:   %s（http://127.0.0.1:%d/）\n",
 					cfg.server_url().c_str(), cfg.username.empty() ? "(未登录)" : cfg.username.c_str(),
 					masked_token.empty() ? "(未登录)" : masked_token.c_str(),
 					cfg.effective_device().c_str(), cfg.device_id.c_str(), cfg.backend.c_str(),
 					cfg.poll_interval, cfg.auto_upload ? "是" : "否", cfg.auto_download ? "是" : "否",
-					cfg.max_content_length, static_cast<long long>(cfg.last_seen_id));
+					cfg.max_content_length, static_cast<long long>(cfg.last_seen_id),
+					cfg.panel_enabled ? "已启用" : "已停用", cfg.panel_port);
 		return;
 	}
 	if (key == "server") std::printf("%s\n", cfg.server_url().c_str());
@@ -142,6 +145,8 @@ void show_config(const nc::Config& cfg, const std::string& key) {
 	else if (key == "auto_upload") std::printf("%s\n", cfg.auto_upload ? "true" : "false");
 	else if (key == "auto_download") std::printf("%s\n", cfg.auto_download ? "true" : "false");
 	else if (key == "max_content_length") std::printf("%d\n", cfg.max_content_length);
+	else if (key == "panel_enabled") std::printf("%s\n", cfg.panel_enabled ? "true" : "false");
+	else if (key == "panel_port") std::printf("%d\n", cfg.panel_port);
 	else {
 		std::cerr << "未知配置项: " << key << "\n";
 		std::exit(2);
@@ -168,6 +173,8 @@ bool set_config_value(nc::Config& cfg, const std::string& key, const std::string
 	else if (key == "auto_upload") cfg.auto_upload = (value == "1" || value == "true" || value == "yes");
 	else if (key == "auto_download") cfg.auto_download = (value == "1" || value == "true" || value == "yes");
 	else if (key == "max_content_length") cfg.max_content_length = std::max(1, std::atoi(value.c_str()));
+	else if (key == "panel_enabled") cfg.panel_enabled = (value == "1" || value == "true" || value == "yes");
+	else if (key == "panel_port") cfg.panel_port = std::max(1, std::min(65535, std::atoi(value.c_str())));
 	else if (key == "regenerate_device_id") cfg.device_id = nc::uuid_v4();
 	else {
 		std::cerr << "不支持修改的配置项: " << key << "\n";
@@ -251,6 +258,25 @@ int main(int argc, char** argv) {
 		cfg.last_seen_id = 0;
 		if (!cfg.save_user()) { std::cerr << "保存登录令牌失败\n"; return 1; }
 		std::printf("已登录: %s · %s · %s\n", username.c_str(), device.c_str(), cfg.server_url().c_str());
+		return 0;
+	}
+
+	if (cmd == "panel" || cmd == "web") {
+		if (!cfg.panel_enabled) {
+			std::cerr << "本地 Web 面板未启用，可执行 net-clipboard-cli config panel_enabled true 后重启服务\n";
+			return 1;
+		}
+		std::string url = "http://127.0.0.1:" + std::to_string(cfg.panel_port) + "/";
+		std::printf("Web 面板地址: %s\n", url.c_str());
+		std::printf("面板仅监听本机回环地址，远程访问可用 SSH 隧道: ssh -L %d:127.0.0.1:%d <用户>@<主机>\n",
+					cfg.panel_port, cfg.panel_port);
+		std::printf("修改 panel_port / panel_enabled 后需重启 net-clipboardd 生效\n");
+		if (has_flag(rest, "--open")) {
+			std::string command = "xdg-open '" + url + "' >/dev/null 2>&1 &";
+			if (std::system(command.c_str()) != 0) {
+				std::cerr << "调用 xdg-open 失败，请手动在浏览器打开上述地址\n";
+			}
+		}
 		return 0;
 	}
 

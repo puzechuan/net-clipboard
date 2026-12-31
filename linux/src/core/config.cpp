@@ -33,9 +33,12 @@ void apply_key(Config& cfg, const std::string& key, const std::string& value) {
 	else if (key == "backend") cfg.backend = value;
 	else if (key == "poll_interval") {
 		try { cfg.poll_interval = std::stoi(value); } catch (...) {}
-	} else if (key == "auto_upload") cfg.auto_upload = (value == "1" || value == "true");
+	} 	else if (key == "auto_upload") cfg.auto_upload = (value == "1" || value == "true");
 	else if (key == "auto_download") cfg.auto_download = (value == "1" || value == "true");
-	else if (key == "max_content_length") {
+	else if (key == "panel_enabled") cfg.panel_enabled = (value == "1" || value == "true");
+	else if (key == "panel_port") {
+		try { cfg.panel_port = std::stoi(value); } catch (...) {}
+	} else if (key == "max_content_length") {
 		try { cfg.max_content_length = std::stoi(value); } catch (...) {}
 	} else if (key == "last_seen_id") {
 		try { cfg.last_seen_id = std::stoll(value); } catch (...) {}
@@ -106,6 +109,8 @@ void Config::load() {
 			max_content_length = json_int(doc, "max_content_length", max_content_length);
 			auto_upload = json_bool(doc, "auto_upload", auto_upload);
 			auto_download = json_bool(doc, "auto_download", auto_download);
+			panel_enabled = json_bool(doc, "panel_enabled", panel_enabled);
+			panel_port = json_int(doc, "panel_port", panel_port);
 			if (const Json* v = doc.get("last_seen_id"); v && v->is_number()) {
 				last_seen_id = v->as_int();
 			}
@@ -116,6 +121,7 @@ void Config::load() {
 	if (const char* env = std::getenv("NC_TOKEN"); env && *env) token = env;
 	if (poll_interval < 1) poll_interval = 1;
 	if (poll_interval > 300) poll_interval = 300;
+	if (panel_port < 1 || panel_port > 65535) panel_port = 8765;
 	if (max_content_length < 1) max_content_length = 100000;
 	while (!server.empty() && server.back() == '/') server.pop_back();
 	if (device_id.empty()) device_id = uuid_v4();
@@ -136,6 +142,8 @@ bool Config::save_user() const {
 	doc.set("auto_download", Json::boolean(auto_download));
 	doc.set("max_content_length", Json::integer(max_content_length));
 	doc.set("last_seen_id", Json::integer(last_seen_id));
+	doc.set("panel_enabled", Json::boolean(panel_enabled));
+	doc.set("panel_port", Json::integer(panel_port));
 	std::size_t slash = user_config_path.rfind('/');
 	if (slash != std::string::npos && !make_dirs(user_config_path.substr(0, slash))) return false;
 	if (!write_file_atomic(user_config_path, doc.dump())) return false;

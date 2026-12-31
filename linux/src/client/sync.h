@@ -19,6 +19,8 @@ public:
 	bool tick(std::string* status = nullptr);
 	// 云端内容写回本机后调用，短时间内不再把同一内容上传
 	void mark_remote_write(const std::string& text);
+	// 切换账号 / 服务器 / 登出后重置同步基线，下一次同步重新拉取
+	void reset_state();
 
 private:
 	bool push_if_changed(std::string* status);

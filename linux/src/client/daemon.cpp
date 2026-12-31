@@ -4,8 +4,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 #ifndef _WIN32
 #include <unistd.h>
@@ -15,6 +18,7 @@
 #include "../core/util.h"
 #include "api.h"
 #include "clipboard.h"
+#include "panel.h"
 #include "sync.h"
 
 namespace {
@@ -35,6 +39,20 @@ void sleep_seconds(int seconds) {
 	}
 }
 
+// 依次尝试环境变量、deb 安装目录与源码目录中的面板静态资源
+std::string resolve_web_root() {
+	std::vector<std::string> candidates;
+	if (const char* env = std::getenv("NC_WEB_ROOT"); env && *env) candidates.emplace_back(env);
+	candidates.emplace_back("/usr/share/net-clipboard/web");
+	candidates.emplace_back("web");
+	candidates.emplace_back("linux/web");
+	for (const std::string& dir : candidates) {
+		std::string content;
+		if (nc::read_file(dir + "/index.html", content)) return dir;
+	}
+	return candidates.empty() ? std::string() : candidates.front();
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -46,7 +64,8 @@ int main(int argc, char** argv) {
 		else if (a == "--config" && i + 1 < argc) system_config = argv[++i];
 		else if (a == "--help" || a == "-h") {
 			std::printf("net-clipboardd %s - Linux 客户端后台同步服务\n\n"
-						"用法: net-clipboardd [--config <系统配置路径>] [--once]\n",
+						"用法: net-clipboardd [--config <系统配置路径>] [--once]\n\n"
+						"本地 Web 面板默认监听 http://127.0.0.1:8765/（可在配置中用 panel_enabled / panel_port 调整）\n",
 						kVersion);
 			return 0;
 		} else if (a == "--version" || a == "-v") {
@@ -70,8 +89,26 @@ int main(int argc, char** argv) {
 	log_info("net-clipboardd " + std::string(kVersion) + " 启动，服务器: " + config.server_url());
 	log_info("本机剪贴板后端: " + clipboard.backend_name() + "（可用: " +
 			 clipboard.available_backends() + "），设备: " + config.effective_device());
+
+	// 后台同步循环与本地 Web 面板共享同一组客户端对象，统一由 state_mu 保护
+	std::mutex state_mu;
+	std::unique_ptr<nc::PanelServer> panel;
+	if (config.panel_enabled) {
+		panel.reset(new nc::PanelServer(config, clipboard, api, sync, state_mu, resolve_web_root()));
+		std::string panel_error;
+		if (!panel->start(config.panel_port, &panel_error)) {
+			log_info("本地 Web 面板启动失败: " + panel_error);
+			panel.reset();
+		} else {
+			log_info("本地 Web 面板: http://127.0.0.1:" + std::to_string(panel->port()) +
+					 "/（仅本机可访问）");
+		}
+	}
+
 	if (config.token.empty()) {
-		log_info("尚未登录：请执行 net-clipboard-cli login <用户名> 或 net-clipboard-cli set-server <地址>");
+		std::string hint = "尚未登录：请执行 net-clipboard-cli login <用户名> 或 net-clipboard-cli set-server <地址>";
+		if (panel) hint += "，或打开 Web 面板 http://127.0.0.1:" + std::to_string(panel->port()) + "/ 登录";
+		log_info(hint);
 	}
 
 	int heartbeat_every = 6;
@@ -79,45 +116,54 @@ int main(int argc, char** argv) {
 	std::string last_status;
 
 	while (g_running.load()) {
-		// 允许 CLI 修改配置或登录后无需重启服务
-		nc::Config fresh;
-		if (!system_config.empty()) fresh.system_config_path = system_config;
-		fresh.load();
-		if (fresh.server_url() != config.server_url()) {
-			config.server = fresh.server_url();
-			api.set_server(config.server);
-			log_info("服务器地址已变更: " + config.server);
-		}
-		if (fresh.token != config.token) {
-			config.token = fresh.token;
-			config.username = fresh.username;
-			api.set_token(config.token);
-			log_info(config.token.empty() ? "会话已注销" : "检测到新会话，开始同步");
-		}
-		config.device = fresh.device;
-		config.device_id = fresh.device_id;
-		config.poll_interval = fresh.poll_interval;
-		config.auto_upload = fresh.auto_upload;
-		config.auto_download = fresh.auto_download;
-		config.max_content_length = fresh.max_content_length;
-		config.backend = fresh.backend;
+		int interval = config.poll_interval;
+		{
+			std::lock_guard<std::mutex> lock(state_mu);
+			// 允许 CLI 或 Web 面板修改配置、登录后无需重启服务
+			nc::Config fresh;
+			if (!system_config.empty()) fresh.system_config_path = system_config;
+			fresh.load();
+			if (fresh.server_url() != config.server_url()) {
+				config.server = fresh.server_url();
+				api.set_server(config.server);
+				sync.reset_state();
+				log_info("服务器地址已变更: " + config.server);
+			}
+			if (fresh.token != config.token) {
+				config.token = fresh.token;
+				config.username = fresh.username;
+				api.set_token(config.token);
+				sync.reset_state();
+				log_info(config.token.empty() ? "会话已注销" : "检测到新会话，开始同步");
+			}
+			config.device = fresh.device;
+			config.device_id = fresh.device_id;
+			config.poll_interval = fresh.poll_interval;
+			config.auto_upload = fresh.auto_upload;
+			config.auto_download = fresh.auto_download;
+			config.max_content_length = fresh.max_content_length;
+			config.backend = fresh.backend;
+			config.last_seen_id = fresh.last_seen_id;
+			interval = config.poll_interval;
 
-		if (!config.token.empty()) {
-			++heartbeat_counter;
-			if (heartbeat_counter >= heartbeat_every) {
-				heartbeat_counter = 0;
-				api.heartbeat();
+			if (!config.token.empty()) {
+				++heartbeat_counter;
+				if (heartbeat_counter >= heartbeat_every) {
+					heartbeat_counter = 0;
+					api.heartbeat();
+				}
+			}
+			std::string status;
+			sync.tick(&status);
+			if (!status.empty() && status != last_status) {
+				log_info(status);
+				last_status = status;
 			}
 		}
-		std::string status;
-		sync.tick(&status);
-		if (!status.empty() && status != last_status) {
-			log_info(status);
-			last_status = status;
-		}
 		if (once) break;
-		sleep_seconds(config.poll_interval);
+		sleep_seconds(interval);
 	}
+	if (panel) panel->stop();
 	log_info("服务已停止");
 	return 0;
 }
