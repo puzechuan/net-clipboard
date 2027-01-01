@@ -15,6 +15,17 @@ windows/              Windows 桌面端（Qt/C++，release/ 为打包产物）
 linux/                Linux 客户端（C++，net-clipboardd 同步守护 + CLI + 本地面板，deb 打包）
 ```
 
+## 文档
+
+详细的部署与编译说明见 `docs/`：
+
+- [docs/README.md](docs/README.md)：文档索引与发版产物总览
+- [docs/deploy-workers.md](docs/deploy-workers.md)：Worker 部署（D1、迁移、变量/Secret、初始化管理员、域名、定时任务、回滚与排障）
+- [docs/build-web.md](docs/build-web.md)：网页用户端与下载站（Pages）说明及发布
+- [docs/build-windows.md](docs/build-windows.md)：Windows 客户端编译与单文件 exe 打包
+- [docs/build-linux.md](docs/build-linux.md)：Linux 客户端编译、测试与 deb 打包
+- [docs/build-android.md](docs/build-android.md)：Android 客户端编译与签名
+
 ## 常用命令
 
 ### Worker（workers/）
