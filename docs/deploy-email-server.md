@@ -98,9 +98,9 @@ EMAIL_DB_PATH=/opt/email-sender/data/email-sender.db
 
 其余默认发件账号（`MAIL_DEFAULT_*`）、发信授权 Key 哈希（`EMAIL_SEND_KEY_SHA256`）可以留空，稍后在 `/init` 页面设置；也可以直接在 env 里配置，二者同时存在时 **SQLite 运行时配置优先**。
 
-> 环境变量名全部为大写下划线，Spring Boot 自动映射：`SERVER_PORT` → `server.port`、`MAIL_DEFAULT_HOST` → `mail.default.host`、`EMAIL_DB_PATH` → `email.db-path`、`EMAIL_SEND_KEY_SHA256` → `email.send-key-sha256`、`EMAIL_API_KEY` → `email.api-key`。
+> 环境变量名全部为大写下划线，Spring Boot 自动映射：`SERVER_PORT` → `server.port`、`MAIL_DEFAULT_HOST` → `mail.default.host`、`EMAIL_DB_PATH` → `email.db-path`、`EMAIL_SEND_KEY_SHA256` → `email.send-key-sha256`。
 
-> **不要设置 `EMAIL_API_KEY`**（除非同时改造 Worker 在请求头携带 `X-API-Key`）：当前 `workers/src/service/mail-service.js` 只发送 JSON 体里的 `key`，不会带 `X-API-Key` 头，设置后 Worker 的发信请求会被 401 拒绝。
+> **`EMAIL_API_KEY` / `email.api-key` 已在新版本中移除**：发信鉴权只保留请求参数 `key`（对照 `EMAIL_SEND_KEY_SHA256` 或 `/init` 中设置的哈希），不再支持 `X-API-Key` 请求头。旧环境变量文件中如残留 `EMAIL_API_KEY`，直接删除或留空即可，新版本会忽略它且不再影响发信。
 
 ### 3.4 安装并启动服务
 
@@ -297,6 +297,8 @@ curl -s http://127.0.0.1:9999/email/health
 
 升级无需重新初始化：SQLite 数据目录与 `/etc/email-sender/email-sender.env` 保持不变即可。
 
+> **从旧版本升级（移除 `EMAIL_API_KEY`）**：新版本已删除 `email.api-key` 与 `X-API-Key` 校验。替换 jar 重启后，顺手编辑 `/etc/email-sender/email-sender.env` 删掉 `EMAIL_API_KEY` 一行（保留其余配置）；用 `curl -s http://127.0.0.1:9999/email/health` 确认 `status: UP`、`sendKeyConfigured: true`，再按第 6 节实测一次验证码邮件。
+
 ### 7.2 回滚
 
 保留上一版 jar（如 `email-sender.jar.bak`），替换回去后 `systemctl restart email-sender`；若新版本改动了 SQLite 表结构，再恢复 7.1 中的备份文件（停服务 → 覆盖 `email-sender.db` → 改回属主 `email-sender` → 启动）。
@@ -336,7 +338,6 @@ curl -s http://127.0.0.1:9999/email/health         # 健康检查
 | `systemctl status` 显示 `couldn't find executable` / `Failed to set up mount namespacing` | 单元加固项在该虚拟化环境（如部分 LXC/OpenVZ）不受支持 | 移除 `ProtectSystem=strict`、`ReadWritePaths` 等加固行后 `daemon-reload` 重试 |
 | 发信返回 503「邮件系统未初始化」 | 未配置默认发件账号，且请求未带全 `username/password/host` | 在 `/init` 保存默认发件账号，或让调用方传全参数 |
 | 发信返回 401「发信密钥 key 不正确」 | Worker 的 `MAIL_KEY` 与 email-sender 的 Key 不一致；或 `sendKeyConfigured=false` | 重新在 `/init` 设置 Key 并同步 `wrangler secret put MAIL_KEY`；或核对 `EMAIL_SEND_KEY_SHA256` |
-| 401 且配置过 `EMAIL_API_KEY` | 请求缺少 `X-API-Key` 头（当前 Worker 未发送） | 清空 `EMAIL_API_KEY` 并重启，或改造 Worker 增加该请求头 |
 | 502 连接或投递失败 | SMTP 主机/端口/加密方式不匹配、授权码错误、服务器封禁 25 端口、DNS 失败 | 核对下方常见邮箱表；优先使用 465 + `ssl=true`；检查服务器出站 465/587 是否放行 |
 | 413 上传附件超限 | 超过单文件 25MB / 总请求 30MB | 调整 `application.yml` 的 multipart 限制（需重新构建 jar）；或压缩附件 |
 | `/init` 保存后 `journalctl` 报数据库只读/无法打开 | `EMAIL_DB_PATH` 目录对 `email-sender` 用户不可写 | `chown -R email-sender:email-sender /opt/email-sender/data`、`chmod 700` |

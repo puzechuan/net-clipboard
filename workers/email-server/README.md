@@ -18,13 +18,13 @@ src/main/java/com/example/mailsender/
 ├─ service/MailService.java           参数合并、校验、异常归类
 ├─ util/MailUtils.java                原始工具类（仅加了一处 per-request config 支持）
 ├─ dto/                               请求 / 响应 / 宽松的收件人解析
-├─ config/                            默认账号配置、发信密钥校验、可选 API Key 鉴权
+├─ config/                            默认账号配置、发信密钥校验
 └─ exception/                         统一错误 JSON
 src/main/resources/
 └─ application.yml
 deploy/
 ├─ email-sender.service               systemd 单元（Linux 部署）
-└─ email-sender.env.example           环境变量模板（端口 / 默认账号 / API Key）
+└─ email-sender.env.example           环境变量模板（端口 / 默认账号 / 发信密钥哈希）
 ```
 
 ## 运行
@@ -37,7 +37,7 @@ java -jar target/email-sender.jar --server.port=9090
 java -Dfile.encoding=UTF-8 -jar target/email-sender.jar
 ```
 
-启动后用 `curl` 或下面的接口示例验证，服务不带任何前端页面（`/` 会返回 404）。
+启动后访问 `http://localhost:9999/` 会自动跳转到 `/init` 初始化页面；接口可用 `curl` 或下面的示例验证（`/email/health` 为健康检查）。
 
 ## Linux 部署（systemd）
 
@@ -57,7 +57,7 @@ sudo mkdir -p /opt/email-sender/data
 sudo chown email-sender:email-sender /opt/email-sender/data
 sudo chmod 700 /opt/email-sender/data
 
-# 3. 配置（里面有授权码/API Key，权限收到 600）
+# 3. 配置（里面有授权码，权限收到 600）
 sudo mkdir -p /etc/email-sender
 sudo cp deploy/email-sender.env.example /etc/email-sender/email-sender.env
 sudo chmod 600 /etc/email-sender/email-sender.env
@@ -78,7 +78,8 @@ sudo journalctl -u email-sender -f
 
 部署要点：
 
-- 端口、默认发件账号、API Key 全部写在 `/etc/email-sender/email-sender.env`，环境变量名用大写下划线（`SERVER_PORT`、`MAIL_DEFAULT_HOST`、`EMAIL_API_KEY`）。
+- 端口、默认发件账号、发信密钥哈希全部写在 `/etc/email-sender/email-sender.env`，环境变量名用大写下划线（`SERVER_PORT`、`MAIL_DEFAULT_HOST`、`EMAIL_SEND_KEY_SHA256`）。
+- 新版本已移除 `EMAIL_API_KEY`（`email.api-key`）与 `X-API-Key` 请求头校验，旧 env 中残留的该配置可直接删除。
 - 单元文件做了加固（`ProtectSystem=strict`、`PrivateTmp=true`、`NoNewPrivileges`、空 capability 集），程序目录只读即可运行；附件临时文件写在私有 `/tmp`。
 - JSON 里的 `attachments` 是服务器本地路径，该路径必须对 `email-sender` 用户可读。
 - 只想本机访问时在 env 里加 `SERVER_ADDRESS=127.0.0.1`（对应 `server.address`），再配合防火墙只放通必要来源。
@@ -229,7 +230,7 @@ printf '%s' '你的新密钥' | sha256sum        # 注意不能带换行，用 p
 - 只支持请求参数传入，不接受 Header；`/email/health` 不需要密钥。
 - 密钥缺失、错误，或服务端没配哈希（`sendKeyConfigured=false`），统一返回 401。
 - 想换密钥只需改哈希并重启；明文请通过你自己的渠道分发给调用方，别写进仓库。
-- 若同时配置了可选的 `email.api-key`，两道校验都要过：Header 一道、请求体一道。
+- 新版本已移除可选的 `email.api-key`（`EMAIL_API_KEY` / `X-API-Key` 请求头）配置，发信鉴权只看请求参数 `key`。
 
 ## 参数说明
 
@@ -288,8 +289,7 @@ mail:
 **这个接口本质上是"传入任意账号即可发信"的通道，绝不能裸奔在公网。** 部署建议：
 
 1. 务必通过 `/init.html` 或 `email.send-key-sha256` 配置发信授权 Key（默认无内置密钥，未配置时所有发信请求返回 401），发信必须带正确的 `key`；更换密钥会重新计算哈希；
-2. 需要更强管控时再叠加 `email.api-key`，请求额外带 `X-API-Key` 头；
-3. 只在可信内网 / 本机监听，必要时把 `server.address` 设为 `127.0.0.1`；
+2. 只在可信内网 / 本机监听，必要时把 `server.address` 设为 `127.0.0.1`，并由反向代理限制来源或增加速率限制；
 4. 出问题时先看日志：日志里只打印 host / 发件人 / 收件人 / 主题，不打印密码和密钥。
 
 ## 与原始 MailUtils 的差异

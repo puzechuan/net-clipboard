@@ -196,7 +196,7 @@ Worker 的 `src/service/mail-service.js` 会把发信所需参数组装成 JSON 
 
 注意：
 
-- 若同时配置了 email-sender 的额外 API Key（`EMAIL_API_KEY` / `email.api-key`），请求还需携带 `X-API-Key` 头；当前 Worker 未发送该头，请保持 `EMAIL_API_KEY` 为空，否则发信会被 401 拒绝。
+- 发信鉴权只校验请求体里的 `key`：新版 email-sender 已移除 `EMAIL_API_KEY`（`email.api-key`）与 `X-API-Key` 请求头校验，Worker 无需额外配置鉴权头；若旧版服务器的 env 中还残留 `EMAIL_API_KEY`，升级到新版后可直接删除。
 - Worker 请求超时为 15 秒；email-sender 的 SMTP 连接过慢会被 Worker 记为失败（502）。
 
 ## 5. 本地开发与测试

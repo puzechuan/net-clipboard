@@ -112,7 +112,7 @@ printf '%s' '你的新密钥' | sha256sum        # 注意不能带换行，用 p
 - 只支持请求参数传入，不接受 Header；`/email/health` 不需要密钥。
 - 密钥缺失、错误，或服务端没配哈希（`sendKeyConfigured=false`），统一返回 401。
 - 想换密钥只需改哈希并重启；明文请通过你自己的渠道分发给调用方，别写进仓库。
-- 若同时配置了可选的 `email.api-key`，两道校验都要过：Header 一道、请求体一道。
+- 新版本已移除可选的 `email.api-key`（`EMAIL_API_KEY` / `X-API-Key` 请求头）配置，发信鉴权只看请求参数 `key`。
 
 ## 参数说明
 
