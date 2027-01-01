@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+	<!-- 常驻前台通知（Android 14+ 需声明 specialUse 类型权限） -->
+	<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+	<uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+	<!-- Android 13+ 展示常驻通知需运行时授权 -->
+	<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+	<!-- 申请加入电池优化白名单（系统「允许始终在后台运行」确认框） -->
+	<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
+	<application>
+		<!-- 在 Application 创建前安装主页面同步监听，保证桌面入口冷启动不漏掉 ACTION_SYNC_NOW -->
+		<provider
+			android:name="uts.sdk.modules.utsClipboardCapture.SyncInitProvider"
+			android:authorities="${applicationId}.zetai_sync_init"
+			android:exported="false" />
+
+		<!-- 桌面长按应用图标的快捷方式菜单：合并到主 App 启动页，显示「立即同步」图标 -->
+		<activity android:name="io.dcloud.uniappxv.UniAppActivity">
+			<meta-data
+				android:name="android.app.shortcuts"
+				android:resource="@xml/zetai_shortcuts" />
+		</activity>
+
+		<!-- 系统选中文本菜单：复制文字后长按选择，出现「同步到 ZETAI」 -->
+		<activity
+			android:name="uts.sdk.modules.utsClipboardCapture.ProcessTextActivity"
+			android:exported="true"
+			android:label="@string/zetai_process_text_label"
+			android:theme="@android:style/Theme.Translucent.NoTitleBar"
+			android:excludeFromRecents="true">
+			<intent-filter>
+				<action android:name="android.intent.action.PROCESS_TEXT" />
+				<category android:name="android.intent.category.DEFAULT" />
+				<data android:mimeType="text/plain" />
+			</intent-filter>
+		</activity>
+
+		<!-- 系统分享面板：从任意 App 分享文本时选择「同步到 ZETAI 剪切板」 -->
+		<activity
+			android:name="uts.sdk.modules.utsClipboardCapture.ShareSyncActivity"
+			android:exported="true"
+			android:label="@string/zetai_share_label"
+			android:theme="@android:style/Theme.Translucent.NoTitleBar"
+			android:excludeFromRecents="true"
+			android:noHistory="true">
+			<intent-filter>
+				<action android:name="android.intent.action.SEND" />
+				<category android:name="android.intent.category.DEFAULT" />
+				<data android:mimeType="text/plain" />
+			</intent-filter>
+		</activity>
+
+		<!-- 透明 Activity：请求 Android 13+ 通知运行时权限 -->
+		<activity
+			android:name="uts.sdk.modules.utsClipboardCapture.KeepAlivePermissionActivity"
+			android:exported="false"
+			android:theme="@android:style/Theme.Translucent.NoTitleBar"
+			android:excludeFromRecents="true" />
+
+		<!-- 通知落地页：后台写剪贴板被系统拦截时，点通知后由它在前台完成写入并立即结束 -->
+		<activity
+			android:name="uts.sdk.modules.utsClipboardCapture.RemoteCopyActivity"
+			android:exported="false"
+			android:theme="@android:style/Theme.Translucent.NoTitleBar"
+			android:excludeFromRecents="true"
+			android:noHistory="true"
+			android:launchMode="singleTop" />
+
+		<!-- 控制中心同步按钮的透明落地页：在前台读/写剪贴板并完成立即同步 -->
+		<activity
+			android:name="uts.sdk.modules.utsClipboardCapture.SyncNowActivity"
+			android:exported="false"
+			android:theme="@android:style/Theme.Translucent.NoTitleBar"
+			android:excludeFromRecents="true"
+			android:launchMode="singleTop" />
+
+		<!-- 桌面小组件：点击后直接进入主页面同步，完成后自动关闭主页面 -->
+		<receiver
+			android:name="uts.sdk.modules.utsClipboardCapture.SyncWidgetProvider"
+			android:exported="true"
+			android:label="@string/zetai_widget_label">
+			<intent-filter>
+				<action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+			</intent-filter>
+			<meta-data
+				android:name="android.appwidget.provider"
+				android:resource="@xml/zetai_sync_widget_info" />
+		</receiver>
+
+		<!-- 控制中心（快捷设置）同步按钮：默认禁用，登录后由 SyncTileManager 启用 -->
+		<service
+			android:name="uts.sdk.modules.utsClipboardCapture.SyncTileService"
+			android:exported="true"
+			android:enabled="false"
+			android:icon="@drawable/ic_zetai_notify"
+			android:label="@string/zetai_tile_label"
+			android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+			<intent-filter>
+				<action android:name="android.service.quicksettings.action.QS_TILE" />
+			</intent-filter>
+		</service>
+
+		<!-- 常驻前台服务：提升进程优先级，降低后台被清理导致同步中断的概率 -->
+		<service
+			android:name="uts.sdk.modules.utsClipboardCapture.KeepAliveService"
+			android:exported="false"
+			android:foregroundServiceType="specialUse">
+			<property
+				android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+				android:value="clipboard_sync_keepalive" />
+		</service>
+
+		<!-- 无障碍服务：用户手动开启后，在后台监听剪贴板变化 -->
+		<service
+			android:name="uts.sdk.modules.utsClipboardCapture.ClipboardCaptureService"
+			android:exported="false"
+			android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+			<intent-filter>
+				<action android:name="android.accessibilityservice.AccessibilityService" />
+			</intent-filter>
+			<meta-data
+				android:name="android.accessibilityservice"
+				android:resource="@xml/zetai_accessibility_config" />
+		</service>
+	</application>
+</manifest>

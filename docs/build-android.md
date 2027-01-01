@@ -1,6 +1,6 @@
 # Android 客户端编译文档
 
-Android 客户端为 Android Studio Gradle（Kotlin DSL）工程，对应 uni-app x **蒸汽模式（Vapor）** 离线打包，源码位于 `app/clipboard-app/`。
+Android 客户端为 Android Studio Gradle（Kotlin DSL）工程，对应 uni-app x **蒸汽模式（Vapor）** 离线打包，源码位于 `app/clipboard-app/`；uni-app x 前端与 UTS 插件源码位于 `app/uniapp/`（从 git 历史恢复的原始工程，修改页面/插件后需重新导出前端资源覆盖到 Android 工程的 assets 目录，见第 4.4 节）。
 
 - 包名 / applicationId：`com.zetai.clipboard`
 - 应用 appid：`__UNI__851DFD2`

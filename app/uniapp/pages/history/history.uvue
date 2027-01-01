@@ -1,0 +1,348 @@
+<template>
+	<view class="page">
+		<view v-if="loggedIn" class="device-filter">
+			<view class="filter-row" @click="toggleDropdown">
+				<text class="filter-label">{{ currentOption.label }}</text>
+				<text class="filter-arrow">{{ dropdownOpen ? "▴" : "▾" }}</text>
+			</view>
+			<scroll-view v-if="dropdownOpen" direction="vertical" class="filter-options" :style="{ height: optionsHeight + 'px' }">
+				<view v-for="(opt, idx) in deviceOptions" :key="opt.key"
+				 :class="idx === deviceIndex ? 'filter-option-on' : 'filter-option'" @click="selectDevice(idx)">
+					<text :class="idx === deviceIndex ? 'filter-option-text-on' : 'filter-option-text'">{{ opt.label }}</text>
+				</view>
+			</scroll-view>
+		</view>
+
+		<scroll-view class="list-scroll" direction="vertical"
+		 :refresher-enabled="true" :refresher-triggered="refreshing" refresher-default-style="black"
+		 @refresherrefresh="onRefresh">
+			<view v-if="!loggedIn" class="empty">
+				<text class="empty-text">请先登录账号</text>
+				<view class="btn primary login-btn" @click="goLogin"><text class="btn-text primary-text">去登录</text></view>
+			</view>
+
+			<view v-else>
+				<view v-if="items.length === 0 && !loading" class="empty"><text class="empty-text">暂无历史记录，下拉可刷新</text></view>
+
+				<view v-for="item in items" :key="item.id" class="card">
+					<view class="meta">
+						<text class="meta-text">{{ item.device || item.source }} · {{ timeAgo(item.created_at) }}</text>
+					</view>
+					<text class="content-text">{{ item.content }}</text>
+					<view class="actions">
+						<button class="btn small" @click="copy(item)"><text class="btn-text">复制</text></button>
+						<button class="btn small" @click="remove(item)"><text class="btn-text">删除</text></button>
+					</view>
+				</view>
+
+				<button v-if="hasMore" class="btn block" :disabled="loading" @click="load(false)">
+					<text class="btn-text">{{ loading ? "加载中…" : "加载更多" }}</text>
+				</button>
+			</view>
+		</scroll-view>
+
+		<view v-if="loggedIn"
+		 style="background-color:#dd3333; border-radius:12px; height:42px; margin-top:10px; flex-shrink:0; flex-direction:row; align-items:center; justify-content:center; box-sizing:border-box;"
+		 @click="clearAllItems">
+			<text style="color:#ffffff; font-size:14px; font-weight:600; text-align:center;">全部删除</text>
+		</view>
+	</view>
+</template>
+
+<script setup>
+	import {
+		isLoggedIn,
+		getDevices,
+		getHistory,
+		deleteItem,
+		clearAll,
+		writeLocalClipboard,
+	} from "../../common/api.js";
+
+	const loggedIn = ref(true);
+	const items = ref([]);
+	const hasMore = ref(false);
+	const loading = ref(false);
+	const refreshing = ref(false);
+	const devices = ref([]);
+	const deviceIndex = ref(0);
+	const dropdownOpen = ref(false);
+
+	// 每个选项携带设备 ID（旧会话无 ID 时回退设备名），同名设备互不混淆
+	const deviceOptions = computed(() => {
+		const list = [{ key: "", label: "全部设备", device: "", deviceId: "" }];
+		for (const d of devices.value) {
+			list.push({
+				key: d.device_id ? "id:" + d.device_id : "name:" + (d.device || ""),
+				label: d.device || "未知设备",
+				device: d.device || "",
+				deviceId: d.device_id || "",
+			});
+		}
+		return list;
+	});
+	// 选项最多露出 6 行，更多内部滚动
+	const optionsHeight = computed(() => Math.min(deviceOptions.value.length, 6) * 44);
+	const currentOption = computed(() => deviceOptions.value[deviceIndex.value] || { key: "", label: "全部设备", device: "", deviceId: "" });
+	const selectedDevice = computed(() => currentOption.value.device);
+	const selectedDeviceId = computed(() => currentOption.value.deviceId);
+
+	function toggleDropdown() {
+		dropdownOpen.value = !dropdownOpen.value;
+	}
+
+	function selectDevice(idx) {
+		dropdownOpen.value = false;
+		if (idx === deviceIndex.value) return;
+		deviceIndex.value = idx;
+		load(true);
+	}
+
+	async function loadDevices() {
+		const prevKey = currentOption.value.key;
+		const res = await getDevices();
+		if (res.ok && res.data) {
+			devices.value = res.data.devices || [];
+			if (prevKey) {
+				const idx = deviceOptions.value.findIndex((opt) => opt.key === prevKey);
+				deviceIndex.value = idx >= 0 ? idx : 0;
+			}
+		}
+	}
+
+	function goLogin() {
+		uni.reLaunch({ url: "/pages/login/login" });
+	}
+
+	function timeAgo(iso) {
+		const diff = Date.now() - new Date(iso).getTime();
+		if (diff < 60000) return "刚刚";
+		if (diff < 3600000) return Math.floor(diff / 60000) + " 分钟前";
+		if (diff < 86400000) return Math.floor(diff / 3600000) + " 小时前";
+		return Math.floor(diff / 86400000) + " 天前";
+	}
+
+	async function load(reset, manual = false) {
+		if (loading.value) return;
+		loading.value = true;
+		const lastItem = items.value.length > 0 ? items.value[items.value.length - 1] : null;
+		const before = reset || !lastItem ? undefined : lastItem.id;
+		const res = await getHistory(20, before, selectedDevice.value, selectedDeviceId.value);
+		loading.value = false;
+		if (res.ok && res.data) {
+			items.value = reset ? res.data.items : items.value.concat(res.data.items);
+			hasMore.value = res.data.hasMore;
+			if (manual) uni.showToast({ title: "已刷新", icon: "success", duration: 1500 });
+		} else if (res.unauthorized) {
+			// api.js 已统一提示「登录已过期」并跳转登录页
+		} else {
+			uni.showToast({ title: res.error || "加载失败", icon: "none" });
+		}
+	}
+
+	async function onRefresh() {
+		refreshing.value = true;
+		try {
+			await load(true, true);
+		} finally {
+			refreshing.value = false;
+		}
+	}
+
+	// #ifdef H5
+	// 蒸汽模式 H5 的 scroll-view 不支持下拉刷新，H5 走页面级下拉
+	onPullDownRefresh(async () => {
+		try {
+			await load(true, true);
+		} finally {
+			uni.stopPullDownRefresh();
+		}
+	});
+	// #endif
+
+	async function copy(item) {
+		const ok = await writeLocalClipboard(item.content);
+		uni.showToast({ title: ok ? "已复制" : "复制失败", icon: ok ? "success" : "none" });
+	}
+
+	async function remove(item) {
+		const res = await deleteItem(item.id);
+		if (res.ok) {
+			const next = items.value.filter((i) => i.id !== item.id);
+			items.value = next;
+			uni.showToast({ title: "已删除", icon: "success" });
+		} else if (res.unauthorized) {
+			// api.js 已统一提示「登录已过期」并跳转登录页
+		} else {
+			uni.showToast({ title: res.error || "删除失败", icon: "none" });
+		}
+	}
+
+	function clearAllItems() {
+		const device = selectedDevice.value;
+		uni.showModal({
+			title: "确认清空",
+			content: device
+				? "确定清空设备「" + device + "」的全部剪贴板记录吗？此操作不可撤销。"
+				: "确定清空所有历史记录吗？此操作不可撤销。",
+			success: async (r) => {
+				if (!r.confirm) return;
+				const res = await clearAll(device, selectedDeviceId.value);
+				if (res.ok) {
+					items.value = [];
+					hasMore.value = false;
+					uni.showToast({ title: "已清空", icon: "success" });
+				} else if (res.unauthorized) {
+					// api.js 已统一提示「登录已过期」并跳转登录页
+				} else {
+					uni.showToast({ title: res.error || "清空失败", icon: "none" });
+				}
+			},
+		});
+	}
+
+	onShow(() => {
+		loggedIn.value = isLoggedIn();
+		if (!loggedIn.value) {
+			goLogin();
+			return;
+		}
+		loadDevices();
+		load(true);
+	});
+</script>
+
+<style>
+	.page {
+		flex: 1;
+		box-sizing: border-box;
+		padding: 14px;
+		flex-direction: column;
+	}
+	.device-filter {
+		flex-shrink: 0;
+		margin-bottom: 10px;
+	}
+	.filter-row {
+		background-color: #ffffff;
+		border: 1px solid #e3e3e3;
+		border-radius: 12px;
+		padding: 10px 14px;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+	}
+	.filter-label {
+		font-size: 13px;
+		font-weight: 600;
+		color: #0b0b0b;
+	}
+	.filter-arrow {
+		font-size: 12px;
+		color: #757575;
+		margin-left: 8px;
+	}
+	.filter-options {
+		width: 100%;
+		margin-top: 6px;
+		background-color: #ffffff;
+		border: 1px solid #e3e3e3;
+		border-radius: 12px;
+	}
+	.filter-option {
+		height: 44px;
+		padding: 0 14px;
+		flex-direction: row;
+		align-items: center;
+	}
+	.filter-option-on {
+		height: 44px;
+		padding: 0 14px;
+		flex-direction: row;
+		align-items: center;
+		background-color: #111111;
+	}
+	.filter-option-text {
+		font-size: 13px;
+		color: #0b0b0b;
+	}
+	.filter-option-text-on {
+		font-size: 13px;
+		color: #ffffff;
+	}
+	.list-scroll {
+		flex: 1;
+		width: 100%;
+	}
+	.card {
+		background-color: #ffffff;
+		border: 1px solid #e3e3e3;
+		border-radius: 18px;
+		padding: 14px;
+		margin-bottom: 12px;
+	}
+	.meta {
+		flex-direction: row;
+		align-items: center;
+		margin-bottom: 8px;
+	}
+	.meta-text {
+		font-size: 11px;
+		color: #757575;
+	}
+	.content-text {
+		font-size: 14px;
+		line-height: 1.6;
+		word-break: break-all;
+		max-height: 100px;
+		overflow: hidden;
+	}
+	.actions {
+		flex-direction: row;
+		margin-top: 10px;
+	}
+	.btn {
+		box-sizing: border-box;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+		text-align: center;
+		border-radius: 12px;
+		font-size: 13px;
+		font-weight: 600;
+		padding: 8px 0;
+		border: 1px solid #e3e3e3;
+		background-color: #ffffff;
+		color: #0b0b0b;
+	}
+	.btn.primary {
+		background-color: #111111;
+		border-color: #111111;
+		color: #ffffff;
+	}
+	.btn.small {
+		padding: 5px 14px;
+		margin-right: 8px;
+	}
+	.btn-text {
+		text-align: center;
+		color: #0b0b0b;
+	}
+	.primary-text {
+		color: #ffffff;
+	}
+	.btn.block {
+		width: 100%;
+	}
+	.login-btn {
+		margin-top: 12px;
+	}
+	.empty {
+		align-items: center;
+		padding: 40px 12px;
+	}
+	.empty-text {
+		font-size: 13px;
+		color: #757575;
+	}
+</style>

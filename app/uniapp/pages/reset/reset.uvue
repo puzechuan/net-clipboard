@@ -1,0 +1,246 @@
+<template>
+	<view class="page">
+		<view class="card">
+			<text class="auth-title">找回密码</text>
+			<text class="auth-sub">向注册邮箱发送验证码，验证后即可设置新密码。</text>
+
+			<view class="field">
+				<text class="label">注册邮箱</text>
+				<input
+					class="input"
+					v-model="form.email"
+					placeholder="账号绑定的邮箱"
+					placeholder-class="placeholder"
+				/>
+			</view>
+
+			<view class="field">
+				<text class="label">邮箱验证码</text>
+				<view class="code-row">
+					<input
+						class="input code-input"
+						v-model="form.code"
+						placeholder="6 位数字验证码"
+						placeholder-class="placeholder"
+					/>
+					<view class="code-btn" :class="countdown > 0 ? 'code-btn-disabled' : ''" @click="sendCode">
+						<text class="code-btn-text">{{ countdown > 0 ? countdown + " 秒后重发" : "发送验证码" }}</text>
+					</view>
+				</view>
+			</view>
+
+			<view class="field">
+				<text class="label">新密码</text>
+				<input
+					class="input"
+					v-model="form.password"
+					:password="true"
+					placeholder="至少 8 位"
+					placeholder-class="placeholder"
+				/>
+			</view>
+
+			<view class="field">
+				<text class="label">确认新密码</text>
+				<input
+					class="input"
+					v-model="form.confirm"
+					:password="true"
+					placeholder="再次输入新密码"
+					placeholder-class="placeholder"
+				/>
+			</view>
+
+			<view class="submit-btn" @click="submit">
+				<text class="submit-btn-text">{{ submitting ? "重置中…" : "重置密码" }}</text>
+			</view>
+
+			<view class="auth-alt">
+				<text class="auth-alt-text">想起密码了？</text>
+				<text class="link" @click="goLogin">去登录</text>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script setup>
+	import { sendResetCode, resetPassword, clearSession } from "../../common/api.js";
+
+	const form = ref({ email: "", code: "", password: "", confirm: "" });
+	const countdown = ref(0);
+	const submitting = ref(false);
+	let countdownTimer = null;
+
+	function startCountdown(seconds) {
+		if (countdownTimer) clearInterval(countdownTimer);
+		countdown.value = seconds;
+		countdownTimer = setInterval(() => {
+			countdown.value -= 1;
+			if (countdown.value <= 0) {
+				clearInterval(countdownTimer);
+				countdownTimer = null;
+			}
+		}, 1000);
+	}
+
+	onUnload(() => {
+		if (countdownTimer) clearInterval(countdownTimer);
+	});
+
+	function goLogin() {
+		uni.redirectTo({ url: "/pages/login/login" });
+	}
+
+	async function sendCode() {
+		if (countdown.value > 0) return;
+		const email = String(form.value.email || "").trim();
+		if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+			uni.showToast({ title: "请输入正确的邮箱地址", icon: "none" });
+			return;
+		}
+		const res = await sendResetCode(email);
+		if (res.ok) {
+			uni.showToast({ title: "验证码已发送，请查看邮箱", icon: "none" });
+			startCountdown(res.data && res.data.cooldown ? res.data.cooldown : 60);
+		} else {
+			uni.showToast({ title: res.error || "发送失败", icon: "none" });
+		}
+	}
+
+	async function submit() {
+		if (submitting.value) return;
+		const email = String(form.value.email || "").trim();
+		const code = String(form.value.code || "").trim();
+		const password = String(form.value.password || "");
+		const confirm = String(form.value.confirm || "");
+		if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+			uni.showToast({ title: "请输入正确的邮箱地址", icon: "none" });
+			return;
+		}
+		if (!code) {
+			uni.showToast({ title: "请填写邮箱验证码", icon: "none" });
+			return;
+		}
+		if (password.length < 8 || password.length > 128) {
+			uni.showToast({ title: "新密码长度需在 8-128 位之间", icon: "none" });
+			return;
+		}
+		if (password !== confirm) {
+			uni.showToast({ title: "两次输入的密码不一致", icon: "none" });
+			return;
+		}
+		submitting.value = true;
+		const res = await resetPassword(email, code, password);
+		submitting.value = false;
+		if (res.ok) {
+			// 重置后该账号全部会话失效，本机登录态一并清除
+			clearSession();
+			uni.showToast({ title: "密码已重置，请登录", icon: "success" });
+			setTimeout(() => {
+				uni.redirectTo({ url: "/pages/login/login" });
+			}, 1000);
+		} else {
+			uni.showToast({ title: res.error || "重置失败", icon: "none" });
+		}
+	}
+</script>
+
+<style>
+	.page {
+		padding: 24px 16px;
+	}
+	.card {
+		background-color: #ffffff;
+		border: 1px solid #e3e3e3;
+		border-radius: 18px;
+		padding: 18px;
+	}
+	.auth-title {
+		font-size: 22px;
+		font-weight: 600;
+		color: #0b0b0b;
+		margin-bottom: 4px;
+	}
+	.auth-sub {
+		font-size: 13px;
+		color: #757575;
+		margin-bottom: 16px;
+	}
+	.field {
+		margin-bottom: 14px;
+	}
+	.label {
+		font-size: 13px;
+		font-weight: 600;
+		color: #0b0b0b;
+		margin-bottom: 6px;
+	}
+	.input {
+		width: 100%;
+		box-sizing: border-box;
+		background-color: #fafafa;
+		border: 1px solid #e3e3e3;
+		border-radius: 12px;
+		padding: 10px 12px;
+		font-size: 14px;
+	}
+	.code-row {
+		flex-direction: row;
+		align-items: center;
+	}
+	.code-input {
+		flex: 1;
+		width: 0;
+	}
+	.code-btn {
+		background-color: #111111;
+		border-radius: 12px;
+		padding: 10px 12px;
+		margin-left: 10px;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+	}
+	.code-btn-disabled {
+		background-color: #9a9a9a;
+	}
+	.code-btn-text {
+		color: #ffffff;
+		font-size: 12px;
+		font-weight: 600;
+	}
+	.placeholder {
+		color: #a3a3a3;
+	}
+	.submit-btn {
+		background-color: #111111;
+		border-radius: 12px;
+		height: 42px;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+	}
+	.submit-btn-text {
+		color: #ffffff;
+		font-size: 14px;
+		font-weight: 600;
+		text-align: center;
+	}
+	.auth-alt {
+		flex-direction: row;
+		justify-content: center;
+		align-items: center;
+		margin-top: 16px;
+	}
+	.auth-alt-text {
+		font-size: 13px;
+		color: #757575;
+	}
+	.link {
+		font-size: 13px;
+		font-weight: 600;
+		color: #0b0b0b;
+		border-bottom: 1px solid #0b0b0b;
+		margin-left: 4px;
+	}
+</style>

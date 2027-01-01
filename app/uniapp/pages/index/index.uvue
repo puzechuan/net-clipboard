@@ -1,0 +1,326 @@
+<template>
+	<view class="page">
+		<!-- 未获得无障碍权限时的常驻引导：点击弹出请求并跳转系统设置 -->
+		<view v-if="showAccessibilityNotice" class="notice-card" @click="requestAccessibility">
+			<view class="notice-main">
+				<text class="notice-title">请求无障碍权限</text>
+				<text class="notice-desc">开启后，在其他应用复制的文字会自动同步到剪贴板</text>
+			</view>
+			<text class="notice-action">去开启 ›</text>
+		</view>
+
+		<view class="card">
+			<view class="card-title">
+				<text class="title">同步剪贴板</text>
+			</view>
+
+			<view class="account-row">
+				<text class="account-text">账号：{{ username || "-" }}</text>
+			</view>
+
+			<view v-if="!loggedIn" class="empty">
+				<text>请先登录账号</text>
+				<button class="btn primary block" @click="goLogin"><text class="btn-text primary-text">去登录</text></button>
+			</view>
+
+			<view v-else>
+				<text class="label">当前剪贴板内容</text>
+				<view class="content-box">
+					<text v-if="localContent" class="content-text">{{ localContent }}</text>
+					<text v-else class="muted">剪贴板为空，或无法读取</text>
+				</view>
+
+				<button class="btn primary block" :disabled="sending || !localContent" @click="sync">
+					<text class="btn-text primary-text">{{ sending ? "同步中…" : "读取并推送" }}</text>
+				</button>
+				<text class="hint">{{ syncHint || "推送后，网页端会自动显示内容" }}</text>
+			</view>
+		</view>
+
+		<view class="card">
+			<view class="card-title">
+				<text class="title">最新同步</text>
+			</view>
+			<view v-if="latest" class="latest">
+				<view class="meta-row">
+					<text class="meta">{{ latest.device || latest.source }} · {{ timeAgo(latest.created_at) }}</text>
+				</view>
+				<view class="content-box small">
+					<text class="content-text">{{ latest.content }}</text>
+				</view>
+				<button class="btn block" @click="copyLatest"><text class="btn-text">复制到本机</text></button>
+			</view>
+			<view v-else class="empty"><text>暂无同步记录</text></view>
+		</view>
+	</view>
+</template>
+
+<script setup>
+	import {
+		getSettings,
+		isLoggedIn,
+		readLocalClipboard,
+		writeLocalClipboard,
+		pushClipboard,
+		getLatest,
+	} from "../../common/api.js";
+	import {
+		markUploaded,
+		markSelfWrite,
+		androidAccessibilitySupported,
+		syncAccessibilityState,
+		requestAccessibilityOnLaunch,
+		showAccessibilityRequest,
+	} from "../../common/capture.js";
+
+	const loggedIn = ref(false);
+	const username = ref("");
+	const localContent = ref("");
+	const latest = ref(null);
+	const sending = ref(false);
+	const syncHint = ref("");
+	const showAccessibilityNotice = ref(false);
+	let syncHintTimer = null;
+	let promptTimer = null;
+
+	// 刷新无障碍授权状态：未授权时显示顶部引导卡片
+	function refreshAccessibility() {
+		const granted = syncAccessibilityState();
+		showAccessibilityNotice.value = androidAccessibilitySupported() && loggedIn.value && !granted;
+	}
+
+	function requestAccessibility() {
+		showAccessibilityRequest();
+	}
+
+	function showSyncHint(message) {
+		syncHint.value = message;
+		if (syncHintTimer) clearTimeout(syncHintTimer);
+		syncHintTimer = setTimeout(() => {
+			syncHint.value = "";
+		}, 3000);
+	}
+
+	function goLogin() {
+		uni.reLaunch({ url: "/pages/login/login" });
+	}
+
+	function timeAgo(iso) {
+		const diff = Date.now() - new Date(iso).getTime();
+		if (diff < 60000) return "刚刚";
+		if (diff < 3600000) return Math.floor(diff / 60000) + " 分钟前";
+		if (diff < 86400000) return Math.floor(diff / 3600000) + " 小时前";
+		return Math.floor(diff / 86400000) + " 天前";
+	}
+
+	async function loadLatest() {
+		const res = await getLatest();
+		if (res.ok) {
+			if (res.data && res.data.item) {
+				latest.value = res.data.item;
+			}
+		} else if (res.unauthorized) {
+			// api.js 已统一提示「登录已过期」并跳转登录页
+		}
+	}
+
+	onShow(async () => {
+		loggedIn.value = isLoggedIn();
+		username.value = getSettings().username;
+		refreshAccessibility();
+		if (!loggedIn.value) {
+			goLogin();
+			return;
+		}
+		// 登录后进入主界面：若尚未授予无障碍权限，主动弹窗请求一次（12 小时内不重复打扰）
+		if (promptTimer) clearTimeout(promptTimer);
+		promptTimer = setTimeout(() => {
+			promptTimer = null;
+			refreshAccessibility();
+			requestAccessibilityOnLaunch();
+		}, 600);
+		localContent.value = await readLocalClipboard();
+		await loadLatest();
+	});
+
+	onHide(() => {
+		if (promptTimer) {
+			clearTimeout(promptTimer);
+			promptTimer = null;
+		}
+	});
+
+	async function sync() {
+		if (!localContent.value || sending.value) return;
+		sending.value = true;
+		const clientId = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+		const res = await pushClipboard(localContent.value, "text/plain", clientId);
+		sending.value = false;
+		if (res.ok) {
+			markUploaded(localContent.value);
+			const duplicate = !!(res.data && res.data.duplicate);
+			const message = duplicate ? "内容已存在，未重复上传" : "同步成功";
+			uni.showToast({ title: message, icon: "success", duration: 2500 });
+			showSyncHint(message);
+			await loadLatest();
+		} else if (res.unauthorized) {
+			// api.js 已统一提示「登录已过期」并跳转登录页
+		} else {
+			const message = res.error || "同步失败";
+			uni.showToast({ title: message, icon: "none", duration: 2500 });
+			showSyncHint(message);
+		}
+	}
+
+	async function copyLatest() {
+		if (!latest.value) return;
+		markSelfWrite(latest.value.content);
+		const ok = await writeLocalClipboard(latest.value.content);
+		uni.showToast({ title: ok ? "已复制" : "复制失败", icon: ok ? "success" : "none" });
+	}
+</script>
+
+<style>
+	.page {
+		padding: 14px;
+	}
+	.card {
+		background-color: #ffffff;
+		border: 1px solid #e3e3e3;
+		border-radius: 18px;
+		padding: 16px;
+		margin-bottom: 14px;
+	}
+	.notice-card {
+		flex-direction: row;
+		align-items: center;
+		background-color: #ffffff;
+		border: 1px solid #111111;
+		border-radius: 18px;
+		padding: 14px 16px;
+		margin-bottom: 14px;
+	}
+	.notice-main {
+		flex: 1;
+	}
+	.notice-title {
+		font-size: 14px;
+		font-weight: 600;
+		color: #0b0b0b;
+	}
+	.notice-desc {
+		font-size: 11px;
+		color: #757575;
+		margin-top: 4px;
+		line-height: 1.5;
+	}
+	.notice-action {
+		font-size: 13px;
+		font-weight: 600;
+		color: #111111;
+		margin-left: 10px;
+	}
+	.card-title {
+		flex-direction: row;
+		justify-content: space-between;
+		align-items: center;
+		margin-bottom: 10px;
+	}
+	.title {
+		font-size: 16px;
+		font-weight: 600;
+	}
+	.account-row {
+		flex-direction: row;
+		justify-content: space-between;
+		align-items: center;
+		margin-bottom: 12px;
+	}
+	.account-text {
+		font-size: 12px;
+		color: #757575;
+	}
+	.label {
+		font-size: 12px;
+		color: #757575;
+		margin-bottom: 6px;
+	}
+	.content-box {
+		background-color: #fafafa;
+		border: 1px solid #e3e3e3;
+		border-radius: 12px;
+		padding: 12px;
+		min-height: 80px;
+		margin-bottom: 10px;
+	}
+	.content-box.small {
+		min-height: 50px;
+	}
+	.content-text {
+		font-size: 14px;
+		line-height: 1.6;
+		word-break: break-all;
+	}
+	.muted {
+		font-size: 13px;
+		color: #757575;
+	}
+	.btn {
+		box-sizing: border-box;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+		text-align: center;
+		border-radius: 12px;
+		font-size: 14px;
+		font-weight: 600;
+		padding: 10px 0;
+		border: 1px solid #e3e3e3;
+		background-color: #ffffff;
+		color: #0b0b0b;
+	}
+	.btn.primary {
+		background-color: #111111;
+		border-color: #111111;
+		color: #ffffff;
+	}
+	.btn-text {
+		text-align: center;
+		color: #0b0b0b;
+	}
+	.primary-text {
+		color: #ffffff;
+	}
+	.btn.block {
+		width: 100%;
+	}
+	.hint {
+		font-size: 11px;
+		color: #757575;
+		text-align: center;
+		margin-top: 8px;
+	}
+	.empty {
+		align-items: center;
+		padding: 14px 0;
+	}
+	.empty text {
+		font-size: 13px;
+		color: #757575;
+	}
+	.empty .btn {
+		margin-top: 10px;
+	}
+	.meta-row {
+		flex-direction: row;
+		align-items: center;
+		margin-bottom: 8px;
+	}
+	.meta {
+		font-size: 11px;
+		color: #757575;
+	}
+	.latest .btn {
+		margin-top: 8px;
+	}
+</style>

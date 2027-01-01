@@ -10,6 +10,7 @@ web/
   public/             网页用户端（登录、剪贴板主页、控制台、下载页；作为 Worker 静态资源发布）
 download-site/        下载站（独立静态站，Cloudflare Pages 项目 net-clipboard-site）
 app/
+  uniapp/             uni-app x 客户端源码（Vapor 模式：页面、common、uni_modules 原生 UTS 插件）
   clipboard-app/      Android 客户端工程（Gradle Kotlin DSL，含 app / clipboard / uts-clipboard-capture 模块）
 windows/              Windows 桌面端（Qt/C++，release/ 为打包产物）
 linux/                Linux 客户端（C++，net-clipboardd 同步守护 + CLI + 本地面板，deb 打包）

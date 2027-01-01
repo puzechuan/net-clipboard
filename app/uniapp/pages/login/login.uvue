@@ -1,0 +1,273 @@
+<template>
+	<view class="page">
+		<view class="top-row">
+			<view class="brand">
+				<view class="brand-mark">
+					<text class="brand-mark-text">C</text>
+				</view>
+				<view class="brand-text">
+					<text class="brand-title">ZETAI剪切板</text>
+				</view>
+			</view>
+			<view class="server-link" @click="goServer">
+				<text :class="serverOnline ? 'server-link-text-online' : 'server-link-text-offline'">设置服务器</text>
+				<view :class="serverOnline ? 'server-dot-online' : 'server-dot-offline'"></view>
+			</view>
+		</view>
+
+		<view class="card">
+			<text class="auth-title">登录</text>
+			<text class="auth-sub">登录后即可查看手机推送的剪贴板内容。</text>
+
+			<view class="field">
+				<text class="label">用户名或邮箱</text>
+				<input
+					class="input"
+					v-model="form.username"
+					placeholder="用户名 / 注册邮箱"
+					placeholder-class="placeholder"
+				/>
+			</view>
+
+			<view class="field">
+				<text class="label">密码</text>
+				<input
+					class="input"
+					v-model="form.password"
+					:password="true"
+					placeholder="至少 8 位"
+					placeholder-class="placeholder"
+				/>
+			</view>
+
+			<button class="btn primary block" :disabled="submitting" @click="submit">
+				<text class="btn-text primary-text">{{ submitting ? "登录中…" : "登录" }}</text>
+			</button>
+
+			<view class="auth-alt">
+				<text class="link" @click="goReset">忘记密码？</text>
+			</view>
+			<view class="auth-alt">
+				<text class="auth-alt-text">还没有账号？</text>
+				<text class="link" @click="goRegister">注册新账号</text>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script setup>
+	import {
+		getSettings,
+		updateSettings,
+		isLoggedIn,
+		login,
+		probeServer,
+	} from "../../common/api.js";
+	import { syncNativeConfig } from "../../common/capture.js";
+
+	const submitting = ref(false);
+	const serverOnline = ref(false);
+	const form = ref({ username: "", password: "" });
+
+	async function refreshServerStatus() {
+		const res = await probeServer();
+		serverOnline.value = res.ok;
+	}
+
+	onShow(() => {
+		refreshServerStatus();
+		if (isLoggedIn()) {
+			uni.switchTab({ url: "/pages/index/index" });
+		}
+	});
+
+	function goServer() {
+		uni.navigateTo({ url: "/pages/server/server" });
+	}
+
+	function goRegister() {
+		uni.redirectTo({ url: "/pages/register/register" });
+	}
+
+	function goReset() {
+		uni.navigateTo({ url: "/pages/reset/reset" });
+	}
+
+	async function submit() {
+		if (submitting.value) return;
+		const address = String(getSettings().server || "").trim().replace(/\/+$/, "");
+		const username = String(form.value.username || "").trim();
+		const password = String(form.value.password || "");
+
+		if (address.length === 0) {
+			uni.showToast({ title: "请点击右上角「设置服务器」填写服务器地址", icon: "none" });
+			return;
+		}
+		if (username.length === 0 || password.length === 0) {
+			uni.showToast({ title: "请填写用户名和密码", icon: "none" });
+			return;
+		}
+
+		submitting.value = true;
+		const res = await login(username, password);
+		submitting.value = false;
+
+		if (res.ok && res.data) {
+			updateSettings({ token: res.data.token || "", username: username });
+			// 登录成功后立即把凭据同步给原生后台服务
+			syncNativeConfig();
+			uni.showToast({ title: "登录成功", icon: "success" });
+			uni.switchTab({ url: "/pages/index/index" });
+		} else {
+			uni.showToast({ title: res.error || "登录失败", icon: "none" });
+		}
+	}
+</script>
+
+<style>
+	.page {
+		padding: 24px 16px;
+	}
+	.top-row {
+		flex-direction: row;
+		justify-content: space-between;
+		align-items: center;
+		margin-bottom: 20px;
+	}
+	.brand {
+		flex: 1;
+		flex-direction: row;
+		align-items: center;
+	}
+	.brand-mark {
+		width: 42px;
+		height: 42px;
+		border-radius: 14px;
+		background-color: #111111;
+		align-items: center;
+		justify-content: center;
+		margin-right: 12px;
+	}
+	.brand-mark-text {
+		color: #ffffff;
+		font-size: 20px;
+		font-weight: 700;
+	}
+	.brand-text {
+		flex: 1;
+	}
+	.brand-title {
+		font-size: 17px;
+		font-weight: 600;
+	}
+	.server-link {
+		flex-direction: row;
+		align-items: center;
+		padding: 6px 0 6px 10px;
+	}
+	.server-link-text-online {
+		font-size: 12px;
+		color: #16a34a;
+	}
+	.server-link-text-offline {
+		font-size: 12px;
+		color: #757575;
+	}
+	.server-dot-online {
+		width: 7px;
+		height: 7px;
+		border-radius: 4px;
+		background-color: #16a34a;
+		margin-left: 6px;
+	}
+	.server-dot-offline {
+		width: 7px;
+		height: 7px;
+		border-radius: 4px;
+		background-color: #d33;
+		margin-left: 6px;
+	}
+	.card {
+		background-color: #ffffff;
+		border: 1px solid #e3e3e3;
+		border-radius: 18px;
+		padding: 18px;
+	}
+	.auth-title {
+		font-size: 22px;
+		font-weight: 600;
+		margin-bottom: 4px;
+	}
+	.auth-sub {
+		font-size: 13px;
+		color: #757575;
+		margin-bottom: 16px;
+	}
+	.field {
+		margin-bottom: 14px;
+	}
+	.label {
+		display: block;
+		font-size: 13px;
+		font-weight: 600;
+		margin-bottom: 6px;
+	}
+	.input {
+		width: 100%;
+		box-sizing: border-box;
+		background-color: #fafafa;
+		border: 1px solid #e3e3e3;
+		border-radius: 12px;
+		padding: 10px 12px;
+		font-size: 14px;
+	}
+	.placeholder {
+		color: #a3a3a3;
+	}
+	.btn {
+		box-sizing: border-box;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+		text-align: center;
+		border-radius: 12px;
+		font-size: 14px;
+		font-weight: 600;
+		padding: 10px 0;
+		border: 1px solid #e3e3e3;
+		background-color: #ffffff;
+		color: #0b0b0b;
+	}
+	.btn.primary {
+		background-color: #111111;
+		border-color: #111111;
+		color: #ffffff;
+	}
+	.btn-text {
+		text-align: center;
+		color: #0b0b0b;
+	}
+	.primary-text {
+		color: #ffffff;
+	}
+	.btn.block {
+		width: 100%;
+	}
+	.auth-alt {
+		flex-direction: row;
+		justify-content: center;
+		align-items: center;
+		margin-top: 16px;
+	}
+	.auth-alt-text {
+		font-size: 13px;
+		color: #757575;
+	}
+	.link {
+		font-size: 13px;
+		font-weight: 600;
+		color: #0b0b0b;
+		border-bottom: 1px solid #0b0b0b;
+		margin-left: 4px;
+	}
+</style>

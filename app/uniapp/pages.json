@@ -1,0 +1,117 @@
+{
+	"pages": [
+		{
+			"path": "pages/index/index",
+			"style": {
+				"navigationBarTitleText": "同步"
+			}
+		},
+		{
+			"path": "pages/history/history",
+			"style": {
+				"navigationBarTitleText": "历史记录",
+				"disableScroll": true,
+				"enablePullDownRefresh": true,
+				"backgroundTextStyle": "dark",
+				"h5": {
+					"pullToRefresh": {
+						"support": true,
+						"type": "circle",
+						"color": "#111111"
+					}
+				}
+			}
+		},
+		{
+			"path": "pages/settings/settings",
+			"style": {
+				"navigationBarTitleText": "设置"
+			}
+		},
+		{
+			"path": "pages/sync-settings/sync-settings",
+			"style": {
+				"navigationBarTitleText": "同步设置"
+			}
+		},
+		{
+			"path": "pages/login/login",
+			"style": {
+				"navigationBarTitleText": "登录"
+			}
+		},
+		{
+			"path": "pages/server/server",
+			"style": {
+				"navigationBarTitleText": "服务器地址"
+			}
+		},
+		{
+			"path": "pages/register/register",
+			"style": {
+				"navigationBarTitleText": "注册"
+			}
+		},
+		{
+			"path": "pages/profile/profile",
+			"style": {
+				"navigationBarTitleText": "账号与安全"
+			}
+		},
+		{
+			"path": "pages/reset/reset",
+			"style": {
+				"navigationBarTitleText": "找回密码"
+			}
+		},
+		{
+			"path": "pages/devices/devices",
+			"style": {
+				"navigationBarTitleText": "设备管理",
+				"disableScroll": true,
+				"enablePullDownRefresh": true,
+				"backgroundTextStyle": "dark",
+				"h5": {
+					"pullToRefresh": {
+						"support": true,
+						"type": "circle",
+						"color": "#111111"
+					}
+				}
+			}
+		}
+	],
+	"globalStyle": {
+		"navigationBarTextStyle": "black",
+		"navigationBarTitleText": "ZETAI剪切板",
+		"navigationBarBackgroundColor": "#ffffff",
+		"backgroundColor": "#f6f6f6"
+	},
+	"tabBar": {
+		"color": "#757575",
+		"selectedColor": "#111111",
+		"backgroundColor": "#ffffff",
+		"borderStyle": "black",
+		"list": [
+			{
+				"pagePath": "pages/index/index",
+				"text": "同步",
+				"iconPath": "static/tabbar/sync.png",
+				"selectedIconPath": "static/tabbar/sync-active.png"
+			},
+			{
+				"pagePath": "pages/history/history",
+				"text": "历史",
+				"iconPath": "static/tabbar/history.png",
+				"selectedIconPath": "static/tabbar/history-active.png"
+			},
+			{
+				"pagePath": "pages/settings/settings",
+				"text": "设置",
+				"iconPath": "static/tabbar/settings.png",
+				"selectedIconPath": "static/tabbar/settings-active.png"
+			}
+		]
+	},
+	"uniIdRouter": {}
+}

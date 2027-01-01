@@ -1,0 +1,149 @@
+// Android 原生插件入口：配置开关、取走待上传队列、无障碍服务状态。
+// 混编 Kotlin 类与 UTS 默认包名一致（uts.sdk.modules.utsClipboardCapture），无需 import。
+import { UTSAndroid } from "io.dcloud.uts"
+import Settings from "android.provider.Settings"
+import Intent from "android.content.Intent"
+
+import {
+	Configure,
+	DrainPending,
+	RequeuePending,
+	MarkLocalWrite,
+	IsAccessibilityEnabled,
+	OpenAccessibilitySettings,
+	SetSyncConfig,
+	IsIgnoringBatteryOptimizations,
+	RequestIgnoreBatteryOptimization,
+	StartKeepAlive,
+	StopKeepAlive,
+	IsKeepAliveRunning,
+	RequestNotificationPermission,
+	SetRemoteWrite,
+	FlushRemoteWrite,
+	RequestAddSyncTile
+} from "../interface.uts"
+
+const SERVICE_SUFFIX = "uts.sdk.modules.utsClipboardCapture.ClipboardCaptureService"
+
+// 注意：UTS 对未声明返回类型的函数会推断为 Unit，因此这里直接内联
+// UTSAndroid.getAppContext()，不要抽成无返回类型的辅助函数。
+// 桌面小组件 / 桌面图标长按「立即同步」由主页面承接：
+// 注册 Activity 生命周期监听，收到 ACTION_SYNC_NOW 后在前台同步并自动关闭主页面。
+const launchCtx = UTSAndroid.getAppContext()
+if (launchCtx != null) {
+	SyncOnMainLauncher.install(launchCtx)
+}
+
+export const configure: Configure = function (enabled: boolean): void {
+	const ctx = UTSAndroid.getAppContext()
+	if (ctx == null) return
+	SyncOnMainLauncher.install(ctx)
+	CaptureStore.setEnabled(ctx, enabled)
+}
+
+export const drainPending: DrainPending = function (): Array<string> {
+	const ctx = UTSAndroid.getAppContext()
+	if (ctx == null) return []
+	const native = CaptureStore.drain(ctx)
+	return Array.fromNative(native)
+}
+
+export const requeuePending: RequeuePending = function (text: string): void {
+	const ctx = UTSAndroid.getAppContext()
+	if (ctx == null) return
+	CaptureStore.requeue(ctx, text)
+}
+
+export const markLocalWrite: MarkLocalWrite = function (text: string): void {
+	const ctx = UTSAndroid.getAppContext()
+	if (ctx == null) return
+	CaptureStore.markLocalWrite(ctx, text)
+}
+
+export const isAccessibilityEnabled: IsAccessibilityEnabled = function (): boolean {
+	const ctx = UTSAndroid.getAppContext()
+	if (ctx == null) return false
+	try {
+		const enabled = Settings.Secure.getInt(ctx.getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, 0)
+		if (enabled === 0) return false
+		const list = Settings.Secure.getString(ctx.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?? ""
+		return list.indexOf(ctx.getPackageName() + "/" + SERVICE_SUFFIX) >= 0
+	} catch (e) {
+		return false
+	}
+}
+
+export const openAccessibilitySettings: OpenAccessibilitySettings = function (): void {
+	const ctx = UTSAndroid.getAppContext()
+	if (ctx == null) return
+	const intent = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+	intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+	ctx.startActivity(intent)
+}
+
+// 把服务地址、会话 token、设备名、长度上限与设备 ID 同步给原生侧，
+// 无障碍服务捕获到文本后由原生在后台直接 HTTP 上传（Android 10+ 无法后台读剪贴板）。
+export const setSyncConfig: SetSyncConfig = function (server: string, token: string, device: string, maxLength: string, deviceId: string): void {
+	const ctx = UTSAndroid.getAppContext()
+	if (ctx == null) return
+	CaptureStore.setSyncConfig(ctx, server, token, device, maxLength, deviceId)
+	if (token.length === 0) RemoteClipboardSyncer.clearPending(ctx)
+}
+
+// ===== 后台保活：常驻前台通知与电池优化白名单 =====
+
+export const startKeepAlive: StartKeepAlive = function (): void {
+	const ctx = UTSAndroid.getAppContext()
+	if (ctx == null) return
+	KeepAliveManager.start(ctx)
+}
+
+export const stopKeepAlive: StopKeepAlive = function (): void {
+	const ctx = UTSAndroid.getAppContext()
+	if (ctx == null) return
+	KeepAliveManager.stop(ctx)
+}
+
+export const isKeepAliveRunning: IsKeepAliveRunning = function (): boolean {
+	return KeepAliveManager.isRunning()
+}
+
+export const isIgnoringBatteryOptimizations: IsIgnoringBatteryOptimizations = function (): boolean {
+	const ctx = UTSAndroid.getAppContext()
+	if (ctx == null) return true
+	return KeepAliveManager.isIgnoringBatteryOptimizations(ctx)
+}
+
+export const requestIgnoreBatteryOptimization: RequestIgnoreBatteryOptimization = function (): void {
+	const ctx = UTSAndroid.getAppContext()
+	if (ctx == null) return
+	KeepAliveManager.requestIgnoreBatteryOptimization(ctx)
+}
+
+export const requestNotificationPermission: RequestNotificationPermission = function (): void {
+	const ctx = UTSAndroid.getAppContext()
+	if (ctx == null) return
+	KeepAliveManager.requestNotificationPermission(ctx)
+}
+
+// 跨设备自动写入开关：开启后常驻服务会把其他设备新复制的内容写入本机剪贴板
+export const setRemoteWrite: SetRemoteWrite = function (enabled: boolean): void {
+	const ctx = UTSAndroid.getAppContext()
+	if (ctx == null) return
+	CaptureStore.setRemoteWrite(ctx, enabled)
+	if (!enabled) RemoteClipboardSyncer.clearPending(ctx)
+}
+
+// 回到前台时把被系统拦截而暂存的远程内容写入剪贴板
+export const flushRemoteWrite: FlushRemoteWrite = function (): boolean {
+	const ctx = UTSAndroid.getAppContext()
+	if (ctx == null) return false
+	return RemoteClipboardSyncer.flushPending(ctx)
+}
+
+// 控制中心同步按钮：仅登录后可用；Android 13+ 弹系统「添加到快捷设置」确认框
+export const requestAddSyncTile: RequestAddSyncTile = function (): boolean {
+	const ctx = UTSAndroid.getAppContext()
+	if (ctx == null) return false
+	return SyncTileManager.requestAddTile(ctx)
+}

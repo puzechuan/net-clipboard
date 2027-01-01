@@ -1,0 +1,240 @@
+<template>
+	<view class="page">
+		<scroll-view class="list-scroll" direction="vertical"
+		 :refresher-enabled="true" :refresher-triggered="refreshing" refresher-default-style="black"
+		 @refresherrefresh="onRefresh">
+			<view v-if="items.length === 0 && !loading" class="empty"><text class="empty-text">暂无已登录设备，下拉可刷新</text></view>
+
+			<view v-for="s in items" :key="s.id" class="card">
+				<view class="device-head">
+					<text class="device-name">{{ s.device }}</text>
+					<text v-if="s.current" class="current-tag">当前设备</text>
+					<view v-else class="remove-btn" @click="removeDevice(s)"><text class="remove-btn-text">移除</text></view>
+				</view>
+				<text class="device-meta">{{ s.client === "app" ? "手机 App" : (s.client === "desktop" ? "Windows 桌面端" : "网页端") }} · 最近登录 {{ formatTime(s.last_active_at || s.created_at) }}</text>
+			</view>
+
+			<view v-if="items.length < total" class="more-btn" @click="load(false)">
+				<text class="more-btn-text">{{ loading ? "加载中…" : "加载更多" }}</text>
+			</view>
+		</scroll-view>
+
+		<view class="danger-btn" @click="removeOthers">
+			<text class="danger-btn-text">移除其他全部设备</text>
+		</view>
+	</view>
+</template>
+
+<script setup>
+	import { isLoggedIn, getSessions, deleteSession, deleteOtherSessions } from "../../common/api.js";
+
+	const items = ref([]);
+	const total = ref(0);
+	const page = ref(1);
+	const loading = ref(false);
+	const refreshing = ref(false);
+
+	function goLogin() {
+		uni.reLaunch({ url: "/pages/login/login" });
+	}
+
+	function formatTime(seconds) {
+		const d = new Date(Number(seconds) * 1000);
+		const pad = (n) => (n < 10 ? "0" + n : "" + n);
+		return (d.getMonth() + 1) + "-" + pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+	}
+
+	// 当前设备置顶，其余按最近登录时间倒序
+	function sortSessions(list) {
+		return list.slice().sort((a, b) => {
+			if (!!a.current !== !!b.current) return a.current ? -1 : 1;
+			const aTime = Number(a.last_active_at || a.created_at || 0);
+			const bTime = Number(b.last_active_at || b.created_at || 0);
+			return bTime - aTime;
+		});
+	}
+
+	async function load(reset) {
+		if (loading.value) return;
+		loading.value = true;
+		const p = reset ? 1 : page.value + 1;
+		const res = await getSessions(p, 50);
+		loading.value = false;
+		if (res.ok && res.data) {
+			const merged = reset ? res.data.sessions : items.value.concat(res.data.sessions);
+			items.value = sortSessions(merged);
+			page.value = p;
+			total.value = res.data.total;
+		} else if (res.unauthorized) {
+			// api.js 已统一提示「登录已过期」并跳转登录页
+		} else {
+			uni.showToast({ title: res.error || "加载失败", icon: "none" });
+		}
+	}
+
+	async function onRefresh() {
+		refreshing.value = true;
+		try {
+			await load(true);
+		} finally {
+			refreshing.value = false;
+		}
+	}
+
+	// #ifdef H5
+	onPullDownRefresh(async () => {
+		try {
+			await load(true);
+		} finally {
+			uni.stopPullDownRefresh();
+		}
+	});
+	// #endif
+
+	function removeDevice(s) {
+		uni.showModal({
+			title: "移除设备",
+			content: "确定移除「" + s.device + "」吗？该设备的登录状态会立即失效，其剪贴板记录也会一并删除。",
+			success: async (r) => {
+				if (!r.confirm) return;
+				const res = await deleteSession(s.id);
+				if (res.ok) {
+				if (res.data && res.data.current) {
+					uni.showToast({ title: "本设备已被移除，请重新登录", icon: "none", duration: 2000 });
+					setTimeout(() => {
+						uni.reLaunch({ url: "/pages/login/login" });
+					}, 1800);
+					return;
+				}
+					uni.showToast({ title: "已移除", icon: "success" });
+					load(true);
+				} else if (res.unauthorized) {
+					// api.js 已统一提示「登录已过期」并跳转登录页
+				} else {
+					uni.showToast({ title: res.error || "移除失败", icon: "none" });
+				}
+			},
+		});
+	}
+
+	function removeOthers() {
+		uni.showModal({
+			title: "移除其他设备",
+			content: "确定移除除本机外的全部已登录设备吗？它们的登录状态会立即失效，剪贴板记录也会一并删除。",
+			success: async (r) => {
+				if (!r.confirm) return;
+				const res = await deleteOtherSessions();
+				if (res.ok) {
+					uni.showToast({ title: "已移除 " + (res.data ? res.data.deleted : 0) + " 台设备", icon: "success" });
+					load(true);
+				} else if (res.unauthorized) {
+					// api.js 已统一提示「登录已过期」并跳转登录页
+				} else {
+					uni.showToast({ title: res.error || "移除失败", icon: "none" });
+				}
+			},
+		});
+	}
+
+	onShow(() => {
+		if (!isLoggedIn()) {
+			goLogin();
+			return;
+		}
+		load(true);
+	});
+</script>
+
+<style>
+	.page {
+		flex: 1;
+		box-sizing: border-box;
+		padding: 14px;
+		flex-direction: column;
+	}
+	.list-scroll {
+		flex: 1;
+		width: 100%;
+	}
+	.card {
+		background-color: #ffffff;
+		border: 1px solid #e3e3e3;
+		border-radius: 18px;
+		padding: 14px;
+		margin-bottom: 12px;
+	}
+	.device-head {
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		height: 30px;
+		margin-bottom: 6px;
+	}
+	.device-name {
+		flex: 1;
+		font-size: 15px;
+		font-weight: 600;
+		color: #0b0b0b;
+		margin-right: 8px;
+	}
+	.current-tag {
+		font-size: 11px;
+		color: #16a34a;
+	}
+	.device-meta {
+		font-size: 11px;
+		color: #757575;
+	}
+	.remove-btn {
+		background-color: #dd3333;
+		border: 1px solid #dd3333;
+		border-radius: 10px;
+		padding: 4px 14px;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+	}
+	.remove-btn-text {
+		font-size: 12px;
+		color: #ffffff;
+	}
+	.more-btn {
+		border: 1px solid #e3e3e3;
+		border-radius: 12px;
+		background-color: #ffffff;
+		padding: 8px 0;
+		margin-bottom: 12px;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+	}
+	.more-btn-text {
+		font-size: 13px;
+		color: #0b0b0b;
+		text-align: center;
+	}
+	.danger-btn {
+		background-color: #dd3333;
+		border-radius: 12px;
+		height: 42px;
+		margin-top: 10px;
+		flex-shrink: 0;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+	}
+	.danger-btn-text {
+		color: #ffffff;
+		font-size: 14px;
+		font-weight: 600;
+		text-align: center;
+	}
+	.empty {
+		align-items: center;
+		padding: 40px 12px;
+	}
+	.empty-text {
+		font-size: 13px;
+		color: #757575;
+	}
+</style>
