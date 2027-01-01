@@ -1,4 +1,17 @@
-unpackage/
+*.iml
+.gradle
+/local.properties
+/.idea/
 .DS_Store
-.hbuilderx/
-.hbuilderv/
+build/
+/captures
+.externalNativeBuild
+.cxx
+.kotlin/
+
+# 正式签名证书与密码（勿提交）
+/keystore
+/keystore.properties
+
+# uni-app x 原生 SDK 基础库（单文件最大约 120MB，不随仓库分发，获取方式见 README）
+/clipboard/libs/*.aar

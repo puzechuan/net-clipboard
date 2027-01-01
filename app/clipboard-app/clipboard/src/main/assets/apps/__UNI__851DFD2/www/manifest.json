@@ -1,0 +1,44 @@
+{
+  "id": "__UNI__851DFD2",
+  "name": "ZETAI剪切板",
+  "description": "",
+  "version": {
+    "name": "1.0.1",
+    "code": "100"
+  },
+  "uni-app-x": {
+    "vapor": true,
+    "styleIsolationVersion": "2",
+    "vapor-render-target": "bytecode",
+    "vapor-default-script-lang": "js",
+    "compilerVersion": "5.39",
+    "minRuntimeVersion": "5.31",
+    "compilerRuleVersion": 2
+  },
+  "app-android": {
+    "distribute": {
+      "modules": {
+        "uni-storage": {},
+        "uni-prompt": {},
+        "uni-exit": {},
+        "uni-getDeviceInfo": {},
+        "uni-network": {},
+        "uni-clipboard": {},
+        "uni-form": {}
+      },
+      "icons": {
+        "hdpi": "static/appicon/72x72.png",
+        "xhdpi": "static/appicon/96x96.png",
+        "xxhdpi": "static/appicon/144x144.png",
+        "xxxhdpi": "static/appicon/192x192.png"
+      },
+      "splashScreens": {
+        "default": {}
+      },
+      "abiFilters": [
+        "arm64-v8a",
+        "armeabi-v7a"
+      ]
+    }
+  }
+}
