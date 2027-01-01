@@ -6,8 +6,7 @@
 
 ```
 workers/              Cloudflare Worker 服务端（API、D1 迁移、单测、wrangler 配置）
-web/
-  public/             网页用户端（登录、剪贴板主页、控制台、下载页；作为 Worker 静态资源发布）
+  public/             网页用户端静态资源（登录、剪贴板主页、控制台、下载页；随 Worker 一起发布）
 download-site/        下载站（独立静态站，Cloudflare Pages 项目 net-clipboard-site）
 app/
   source/             uni-app x 客户端源码（Vapor 模式：页面、common、uni_modules 原生 UTS 插件）
@@ -38,7 +37,7 @@ npm test                    # vitest 单测
 npm run dev                 # 本地 wrangler dev
 npm run db:local            # 本地应用 D1 迁移
 npm run db:remote           # 远端应用 D1 迁移
-npx wrangler deploy         # 部署（静态资源取自 ../web/public）
+npx wrangler deploy         # 部署（包含 workers/public 静态资源）
 ```
 
 ### 下载站（download-site/）

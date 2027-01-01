@@ -1,6 +1,6 @@
 # Cloudflare Worker 部署文档
 
-本文档说明如何从零部署 ZETAI 剪切板服务端（Cloudflare Worker + D1 + 静态资源 `web/public`），以及本地开发、初始化管理员、更新发布、回滚和排障。
+本文档说明如何从零部署 ZETAI 剪切板服务端（Cloudflare Worker + D1 + 静态资源 `workers/public`），以及本地开发、初始化管理员、更新发布、回滚和排障。
 
 ## 1. 架构概览
 
@@ -24,7 +24,7 @@ workers/
 部署后的 Worker 负责：
 
 - 提供 `/api/*` JSON 接口（登录、注册、剪贴板同步、历史、设备、控制台等）。
-- 通过 `ASSETS` 绑定直接提供 `web/public/` 下的静态资源（网页用户端），并做访问策略校验。
+- 通过 `ASSETS` 绑定直接提供 `workers/public/` 下的静态资源（网页用户端），并做访问策略校验。
 - 使用 D1（绑定名 `DB`，数据库 `net-clipboard-db`）保存用户、会话、剪贴板、验证码与系统设置。
 - 每周执行一次定时清理（Cron：UTC 周日 18:00 = 北京时间周一 02:00），删除 7 天前的剪贴板记录、过期会话与过期验证码。
 
@@ -179,7 +179,7 @@ npm run dev             # = wrangler dev，默认 http://localhost:8787
 
 本地调试要点：
 
-- 静态资源目录为 `../web/public`，`run_worker_first: true` 表示静态资源请求也先经过 Worker 的访问策略。
+- 静态资源目录为 `./public`（即 `workers/public`），`run_worker_first: true` 表示静态资源请求也先经过 Worker 的访问策略。
 - 首次本地访问 `http://localhost:8787/init` 创建管理员（初始化密钥为本地 `.dev.vars` / `wrangler.jsonc` 中摘要对应的明文）。
 - 本地数据保存在 `.wrangler/` 下，需要重置时删除该目录并重新执行 `npm run db:local`。
 - 本地预览也可查看 Local Explorer（dev 启动时终端会打印地址）检查 D1 数据与请求日志。
@@ -209,7 +209,7 @@ npm test                         # 单测通过
 npx wrangler deploy --dry-run    # 仅打包校验配置与静态资源路径，不实际上传
 ```
 
-`--dry-run` 应显示读取 `../web/public` 的静态文件列表且无错误。
+`--dry-run` 应显示读取 `./public`（即 `workers/public`）的静态文件列表且无错误。
 
 ### 6.2 部署
 
@@ -221,7 +221,7 @@ npx wrangler deploy
 成功后会输出 Worker 名称、上传文件数、Version ID 与线上地址。部署内容包含：
 
 - Worker 脚本（`src/index.js` 及其依赖）
-- 静态资源 `web/public/`（通过 `assets.directory = "../web/public"` 自动上传）
+- 静态资源 `workers/public/`（通过 `assets.directory = "./public"` 自动上传）
 - `vars`、D1 绑定、`routes`、Cron 触发器等配置
 
 如需只部署、不上传静态资源（不常用），仍使用同一命令即可，注意静态资源变更会一并生效。
@@ -293,7 +293,7 @@ npx wrangler deploy
 curl -s https://clipboard.zetai.site/api/health
 ```
 
-若改动涉及下载页或安装包版本：同步更新 `web/public/html/download.html` 与 `src/honoApp/security.js` 里的 `DOWNLOAD_BASE_*` 常量，以及 `download-site/`（见 `docs/build-web.md`）。
+若改动涉及下载页或安装包版本：同步更新 `workers/public/html/download.html` 与 `src/honoApp/security.js` 里的 `DOWNLOAD_BASE_*` 常量，以及 `download-site/`（见 `docs/build-web.md`）。
 
 ### 8.2 日志与观测
 
@@ -346,7 +346,7 @@ npx wrangler pages deploy ../download-site --project-name=net-clipboard-site --b
 | 注册/改密返回 503「邮件服务未配置」 | 缺少 `MAIL_*` Secret | 用 `npx wrangler secret put` 配置 `MAIL_KEY`/`MAIL_USERNAME`/`MAIL_PASSWORD`，确认 `MAIL_HOST` 已在 vars 中 |
 | 邮件发送失败 502 | 发信服务地址不可达或凭证错误 | 检查 `MAIL_API_URL`、发信服务状态与 SMTP 凭证 |
 | 访问 `/init` 提示初始化密钥摘要未配置 | `INIT_SECRET_SHA256` 为空 | 按第 4.3 节生成摘要写入 vars 并重新部署 |
-| 部署时报静态资源目录不存在 | 不在 `workers/` 目录执行，或 `web/public` 被移动 | 在 `workers/` 下执行；确认 `../web/public` 存在 |
+| 部署时报静态资源目录不存在 | 不在 `workers/` 目录执行，或 `workers/public` 被移动 | 在 `workers/` 下执行；确认 `workers/public` 存在 |
 | 本地测试失败提示 Node 版本过低 | Node.js < 20 | 升级 Node.js 至 20+ |
 | 自定义域名访问 522/404 | 域名未托管在 Cloudflare 或路由未生效 | 检查 `routes` 配置与域名 zone 状态 |
 | 登录后页面仍跳回登录页 | 浏览器禁用 Cookie 或会话过期（7 天无心跳） | 允许 Cookie / 重新登录；客户端需定期 `/api/heartbeat` |

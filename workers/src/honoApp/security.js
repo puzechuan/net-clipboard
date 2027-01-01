@@ -31,8 +31,8 @@ export function isInitPhaseRoute(method, pathname) {
 	);
 }
 
-// 网页用户端静态资源位于仓库根目录的 web/public，按类型分目录存放：
-//   web/public/html/*.html、web/public/js/*.js、web/public/css/*.css、web/public/api/*.js（前端 API 模块）
+// 网页用户端静态资源位于 workers/public，按类型分目录存放：
+//   workers/public/html/*.html、workers/public/js/*.js、workers/public/css/*.css、workers/public/api/*.js（前端 API 模块）
 // 页面路径保持友好别名（/、/login、/register、/init），内部映射到 html/ 下的实际文件。
 export const PAGE_ASSETS = new Map([
 	["/", "/html/index.html"],

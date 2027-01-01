@@ -4,17 +4,17 @@
 
 | 目录 | 类型 | 部署位置 | 用途 |
 |------|------|----------|------|
-| `web/public/` | 纯静态资源（无构建步骤） | 随 Worker 一起部署（`workers/wrangler.jsonc` 的 `assets.directory = "../web/public"`） | 登录、注册、初始化、剪贴板主页、控制台、下载页 |
+| `workers/public/` | 纯静态资源（无构建步骤） | 随 Worker 一起部署（`workers/wrangler.jsonc` 的 `assets.directory = "./public"`） | 登录、注册、初始化、剪贴板主页、控制台、下载页 |
 | `download-site/` | 独立静态站 + Pages 高级模式 Worker（`_worker.js`） | Cloudflare Pages 项目 `net-clipboard-site` | 面向访客的产品下载站 |
 
 两者都不需要打包工具（无 webpack/vite 前端构建），修改后直接部署即可。
 
-## 一、网页用户端 `web/public/`
+## 一、网页用户端 `workers/public/`
 
 ### 目录结构
 
 ```
-web/public/
+workers/public/
 ├── html/        # 页面：index/console/login/register/reset/init/download
 ├── js/          # 页面脚本：index/console/login/register/reset/init/auth-common/heartbeat/user-menu
 ├── css/         # 样式：styles/clipboard/console/download
@@ -40,7 +40,7 @@ web/public/
 
 ### 修改与本地预览
 
-1. 直接编辑 `web/public/` 下对应文件。
+1. 直接编辑 `workers/public/` 下对应文件。
 2. 在 `workers/` 目录启动本地服务预览：
 
 ```bash
@@ -61,11 +61,11 @@ npm test
 npx wrangler deploy
 ```
 
-Worker 会重新上传 `../web/public` 下的全部静态文件，并应用访问策略。
+Worker 会重新上传 `./public`（即 `workers/public`）下的全部静态文件，并应用访问策略。
 
 ### 修改下载链接
 
-`web/public/html/download.html` 中的下载地址使用占位符 `__DOWNLOAD_BASE__`，Worker 在返回页面时按访问地区替换：
+`workers/public/html/download.html` 中的下载地址使用占位符 `__DOWNLOAD_BASE__`，Worker 在返回页面时按访问地区替换：
 
 - 中国大陆：`https://gitee.com/kiopu/net-clipboard/releases/download/v1.0.0`
 - 其他地区：`https://github.com/puzechuan/net-clipboard/releases/download/v1.0.0`

@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<meta name="theme-color" content="#ffffff" />
+		<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23111111'/%3E%3Crect x='20' y='16' width='24' height='32' rx='5' fill='none' stroke='%23ffffff' stroke-width='4'/%3E%3Crect x='26' y='12' width='12' height='8' rx='3' fill='%23ffffff'/%3E%3C/svg%3E" />
+		<title>下载客户端 · ZETAI剪切板</title>
+		<link rel="stylesheet" href="/css/styles.css" />
+		<link rel="stylesheet" href="/css/download.css" />
+	</head>
+	<body class="auth-page download-page">
+		<div class="backdrop" aria-hidden="true"></div>
+
+		<header class="topbar">
+			<a class="brand brand-link" href="/login">
+				<span class="brand-mark" aria-hidden="true">
+					<svg viewBox="0 0 64 64" width="24" height="24" focusable="false">
+						<rect x="20" y="16" width="24" height="32" rx="5" fill="none" stroke="currentColor" stroke-width="4" />
+						<rect x="26" y="12" width="12" height="8" rx="3" fill="currentColor" />
+						<path d="M27 30h10M27 37h10" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" />
+					</svg>
+				</span>
+				<div>
+					<strong>ZETAI剪切板</strong>
+				</div>
+			</a>
+			<div class="account">
+				<a class="download-top-link" href="/login">返回登录</a>
+			</div>
+		</header>
+
+		<main class="container">
+			<section class="download-wrap">
+				<div class="download-head">
+					<h1>下载客户端</h1>
+					<p class="muted">选择适合你设备的版本，安装登录后即可在手机、电脑与网页之间同步剪贴板。</p>
+				</div>
+
+				<section class="download-card card" aria-labelledby="dlAndroidTitle">
+					<div class="download-card-head">
+						<h2 id="dlAndroidTitle">Android</h2>
+						<span class="badge">v1.0.0</span>
+					</div>
+					<ul class="download-list">
+						<li>
+							<div class="download-info">
+								<strong>64 位版<span class="download-tag">推荐</span></strong>
+								<span>适用于绝大多数安卓手机（arm64-v8a）</span>
+								<span class="download-file">clipboard_arm64.apk · 26.6 MB</span>
+							</div>
+							<a class="btn primary" href="__DOWNLOAD_BASE__/clipboard_arm64.apk" target="_blank" rel="noopener noreferrer">下载</a>
+						</li>
+						<li>
+							<div class="download-info">
+								<strong>兼容 32 位版</strong>
+								<span>适用于较老的 32 位设备（arm64-v8a + armeabi-v7a）</span>
+								<span class="download-file">clipboard_arm32.apk · 36.3 MB</span>
+							</div>
+							<a class="btn" href="__DOWNLOAD_BASE__/clipboard_arm32.apk" target="_blank" rel="noopener noreferrer">下载</a>
+						</li>
+						<li>
+							<div class="download-info">
+								<strong>模拟器版（x86）</strong>
+								<span>适用于 x86 / x86_64 安卓模拟器</span>
+								<span class="download-file">clipboard_x86.apk · 27.9 MB</span>
+							</div>
+							<a class="btn" href="__DOWNLOAD_BASE__/clipboard_x86.apk" target="_blank" rel="noopener noreferrer">下载</a>
+						</li>
+					</ul>
+				</section>
+
+				<section class="download-card card" aria-labelledby="dlWindowsTitle">
+					<div class="download-card-head">
+						<h2 id="dlWindowsTitle">Windows</h2>
+						<span class="badge">v1.0.0</span>
+					</div>
+					<ul class="download-list">
+						<li>
+							<div class="download-info">
+								<strong>安装程序</strong>
+								<span>适用于 Windows 10 / 11，可自定义安装目录并创建桌面与开始菜单快捷方式</span>
+								<span class="download-file">ZETAIClipboard-Setup.exe · 32.9 MB</span>
+							</div>
+							<a class="btn primary" href="__DOWNLOAD_BASE__/ZETAIClipboard-Setup.exe" target="_blank" rel="noopener noreferrer">下载</a>
+						</li>
+					</ul>
+				</section>
+
+				<section class="download-card card" aria-labelledby="dlLinuxTitle">
+					<div class="download-card-head">
+						<h2 id="dlLinuxTitle">Linux</h2>
+						<span class="badge">v1.0.0</span>
+					</div>
+					<ul class="download-list">
+						<li>
+							<div class="download-info">
+								<strong>Debian / Ubuntu（amd64）<span class="download-tag">客户端</span></strong>
+								<span>C++ 本机客户端，连接云端同步服务；内置本地 Web 面板（http://127.0.0.1:8765/），支持登录、剪切板读写、历史记录与终端命令</span>
+								<span class="download-file">net-clipboard_1.0.0_amd64.deb · 124 KB</span>
+								<span class="download-file">sudo dpkg -i net-clipboard_1.0.0_amd64.deb · 面板 http://127.0.0.1:8765/ · net-clipboard-cli login &lt;用户名&gt;</span>
+							</div>
+							<a class="btn primary" href="__DOWNLOAD_BASE__/net-clipboard_1.0.0_amd64.deb" target="_blank" rel="noopener noreferrer">下载</a>
+						</li>
+					</ul>
+				</section>
+
+			</section>
+		</main>
+	</body>
+</html>

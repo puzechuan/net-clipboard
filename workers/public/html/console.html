@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<meta name="theme-color" content="#ffffff" />
+		<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23111111'/%3E%3Crect x='20' y='16' width='24' height='32' rx='5' fill='none' stroke='%23ffffff' stroke-width='4'/%3E%3Crect x='26' y='12' width='12' height='8' rx='3' fill='%23ffffff'/%3E%3C/svg%3E" />
+		<title>控制台 · ZETAI剪切板</title>
+		<link rel="stylesheet" href="/css/styles.css" />
+		<link rel="stylesheet" href="/css/console.css" />
+	</head>
+	<body>
+		<div class="backdrop" aria-hidden="true"></div>
+
+		<header class="topbar">
+			<a class="brand-link" href="/">
+				<span class="brand-mark" aria-hidden="true">
+					<svg viewBox="0 0 64 64" width="24" height="24" focusable="false">
+						<rect x="20" y="16" width="24" height="32" rx="5" fill="none" stroke="currentColor" stroke-width="4" />
+						<rect x="26" y="12" width="12" height="8" rx="3" fill="currentColor" />
+						<path d="M27 30h10M27 37h10" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" />
+					</svg>
+				</span>
+				<div class="brand">
+					<div>
+						<strong>ZETAI剪切板</strong>
+					</div>
+				</div>
+			</a>
+			<div class="account" id="account"></div>
+		</header>
+
+		<main class="container">
+			<div class="intro">
+				<h1>控制台</h1>
+				<p class="muted" id="consoleHint">管理已登录的设备。</p>
+			</div>
+
+			<div class="tabs console-tabs" role="tablist">
+				<button type="button" class="tab active" data-tab="sessions" role="tab">已登录的设备</button>
+				<button type="button" class="tab admin-only hidden" data-tab="users" role="tab">注册用户</button>
+				<button type="button" class="tab admin-only hidden" data-tab="settings" role="tab">系统设置</button>
+			</div>
+
+			<div class="console-stack">
+				<section class="card tab-panel" data-panel="sessions">
+					<div class="card-title">
+						<h2>已登录的设备</h2>
+						<div class="toolbar">
+							<span class="badge" id="sessionCount">0</span>
+							<button id="refreshSessionsBtn" type="button" class="btn small" data-action="refresh-sessions">刷新</button>
+							<button id="revokeOthersBtn" type="button" class="btn small danger hidden" data-action="revoke-others">移除其他设备</button>
+						</div>
+					</div>
+					<div class="console-list" id="sessionsList"></div>
+					<div class="pager hidden" id="sessionsPager">
+						<span class="pager-info" id="sessionsPagerInfo">共 0 条</span>
+						<div class="pager-controls">
+							<button type="button" class="btn small" id="sessionsPrev" data-action="sessions-prev">上一页</button>
+							<span class="pager-page" id="sessionsPageText">1 / 1</span>
+							<button type="button" class="btn small" id="sessionsNext" data-action="sessions-next">下一页</button>
+						</div>
+					</div>
+				</section>
+
+				<section class="card tab-panel admin-only hidden" data-panel="users">
+					<div class="card-title">
+						<h2>注册用户</h2>
+						<div class="toolbar">
+							<span class="badge" id="userCount">0</span>
+							<button id="refreshUsersBtn" type="button" class="btn small" data-action="refresh-users">刷新</button>
+						</div>
+					</div>
+					<div class="console-list" id="usersList"></div>
+					<div class="pager hidden" id="usersPager">
+						<span class="pager-info" id="usersPagerInfo">共 0 条</span>
+						<div class="pager-controls">
+							<button type="button" class="btn small" id="usersPrev" data-action="users-prev">上一页</button>
+							<span class="pager-page" id="usersPageText">1 / 1</span>
+							<button type="button" class="btn small" id="usersNext" data-action="users-next">下一页</button>
+						</div>
+					</div>
+				</section>
+
+				<section class="card tab-panel admin-only hidden" data-panel="settings">
+					<div class="card-title">
+						<h2>系统设置</h2>
+					</div>
+					<div class="setting-row">
+						<div>
+							<strong class="setting-title">允许新用户注册</strong>
+							<p class="setting-desc" id="registrationHint">关闭后新用户无法发送验证码或注册账号，已注册用户登录不受影响。</p>
+						</div>
+						<label class="switch" aria-label="允许新用户注册">
+							<input type="checkbox" id="allowRegistration" />
+							<span class="switch-slider"></span>
+						</label>
+					</div>
+				</section>
+			</div>
+
+			<p class="fine-print">同一账号在不同设备登录后会共用剪贴板数据，移除设备会令该设备立即退出登录。</p>
+		</main>
+
+		<div id="toast" class="toast hidden" role="status"></div>
+		<script type="module" src="/js/console.js"></script>
+	</body>
+</html>
