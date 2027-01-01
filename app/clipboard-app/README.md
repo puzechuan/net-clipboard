@@ -56,7 +56,7 @@ APK 输出在 `app/build/outputs/apk/<渠道>/<类型>/`。
 - 容器与运行时：`app-runtime-release.aar`、`app-common-release.aar`、`ext-component-release.aar`、`breakpad-build-release.aar`、`uts-runtime-release.aar`、`uni-uasm-release.aar`
 - 内置模块：`uni-network`、`uni-clipboard`、`uni-form`、`uni-modal`、`uni-getNetworkType`、`uni-storage`、`uni-prompt`、`uni-theme`、`uni-secure-network`、`uni-rpx2px`、`uni-pullDownRefresh`、`uni-crash`、`uni-convert2AbsFullPath`、`uni-dialogPage`、`uni-event`、`uni-exit`、`uni-getAccessibilityInfo`、`uni-getAppAuthorizeSetting`、`uni-getAppBaseInfo`、`uni-getDeviceInfo`、`uni-getElementById`、`uni-getSystemInfo`、`uni-getSystemSetting`、`uni-openAppAuthorizeSetting`
 
-旧版离线打包工程 `../android/` 的 `app/libs/README.md`、`uniappx/libs/README.md` 中有各模块用途与注意点（漏 `uni-form` 输入框不渲染、漏 `uni-modal` 弹窗无反应）。
+注意：漏 `uni-form` 会导致 `<input>` / `<textarea>` 输入框不渲染；漏 `uni-modal` 会导致 `uni.showModal` 报「uni-modal 模块不存在」，所有确认弹窗点击无反应。
 
 ### 签名
 
@@ -65,7 +65,3 @@ APK 输出在 `app/build/outputs/apk/<渠道>/<类型>/`。
 ## 前端资源
 
 `clipboard/src/main/assets/apps/__UNI__851DFD2/www/` 为 uni-app x 前端导出产物（`app-config.js`、`app-service.js`、`bytes/`、`static/` 等）。前端改动后需重新导出并覆盖该目录，再打包 APK。
-
-## 相关工程
-
-- `../android/`：早期 uni-app x 离线打包骨架（Gradle Groovy，保留作参考）

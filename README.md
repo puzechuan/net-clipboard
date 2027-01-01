@@ -11,7 +11,6 @@ web/
 download-site/        下载站（独立静态站，Cloudflare Pages 项目 net-clipboard-site）
 app/
   clipboard-app/      Android 客户端工程（Gradle Kotlin DSL，含 app / clipboard / uts-clipboard-capture 模块）
-  android/            早期 Android 离线打包工程（uni-app x 原工程，保留参考）
 windows/              Windows 桌面端（Qt/C++，release/ 为打包产物）
 linux/                Linux 客户端（C++，net-clipboardd 同步守护 + CLI + 本地面板，deb 打包）
 ```
@@ -57,4 +56,4 @@ cd app/clipboard-app
 ./gradlew :app:assembleArm64Release   # 渠道可选 arm64 / arm32 / x86，类型 Debug / Release
 ```
 
-`clipboard/libs/*.aar`（uni-app x 原生 SDK 基础库）与 `keystore/`、`keystore.properties` 不入库，准备方式见 `app/clipboard-app/README.md`。旧版离线打包工程在 `app/android/`，说明见 `app/android/README.md`。
+`clipboard/libs/*.aar`（uni-app x 原生 SDK 基础库）与 `keystore/`、`keystore.properties` 不入库，准备方式见 `app/clipboard-app/README.md`。
