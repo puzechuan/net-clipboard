@@ -11,13 +11,18 @@ For all limits and quotas, retrieve from the product's `/platform/limits/` page.
 
 ## Commands
 
+Worker 工程位于 `workers/`，以下命令均在 `workers/` 目录执行：
+
 | Command | Purpose |
 |---------|---------|
 | `npx wrangler dev` | Local development |
 | `npx wrangler deploy` | Deploy to Cloudflare |
 | `npx wrangler types` | Generate TypeScript types |
+| `npm test` | Run Worker unit tests (vitest) |
 
-Run `wrangler types` after changing bindings in wrangler.jsonc.
+Run `wrangler types` after changing bindings in `workers/wrangler.jsonc`.
+
+Static web assets served by the Worker live in `../web/public` (see `assets.directory` in `workers/wrangler.jsonc`).
 
 ## Local Explorer (Debugging & Inspection)
 
