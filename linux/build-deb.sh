@@ -32,6 +32,7 @@ CORE_SOURCES=(
 	"$ROOT/src/core/util.cpp"
 	"$ROOT/src/core/config.cpp"
 	"$ROOT/src/core/http.cpp"
+	"$ROOT/src/core/shell_history.cpp"
 )
 
 echo "编译 net-clipboardd（客户端同步守护进程 + 本地 Web 面板）..."
@@ -40,6 +41,7 @@ echo "编译 net-clipboardd（客户端同步守护进程 + 本地 Web 面板）
 	"$ROOT/src/client/clipboard.cpp" \
 	"$ROOT/src/client/api.cpp" \
 	"$ROOT/src/client/sync.cpp" \
+	"$ROOT/src/client/history_sync.cpp" \
 	"$ROOT/src/client/panel.cpp" \
 	"$ROOT/src/client/daemon.cpp" \
 	-o "$WORK/net-clipboardd"
@@ -50,6 +52,7 @@ echo "编译 net-clipboard-cli（终端客户端）..."
 	"$ROOT/src/client/clipboard.cpp" \
 	"$ROOT/src/client/api.cpp" \
 	"$ROOT/src/client/sync.cpp" \
+	"$ROOT/src/client/history_sync.cpp" \
 	"$ROOT/src/cli/main.cpp" \
 	-o "$WORK/net-clipboard-cli"
 

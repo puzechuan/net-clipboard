@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -12,15 +13,18 @@
 #include <arpa/inet.h>
 #include <ifaddrs.h>
 #include <netinet/in.h>
+#include <sys/stat.h>
 #include <termios.h>
 #include <unistd.h>
 #endif
 
 #include "../core/config.h"
 #include "../core/crypto.h"
+#include "../core/shell_history.h"
 #include "../core/util.h"
 #include "../client/api.h"
 #include "../client/clipboard.h"
+#include "../client/history_sync.h"
 #include "../client/sync.h"
 
 namespace {
@@ -40,7 +44,7 @@ void print_help() {
 		"  -v, --version        显示版本\n\n"
 		"命令:\n"
 		"  set-server <URL>           设置并保存服务器地址（切换后需重新登录）\n"
-		"  config [键] [值]           查看或修改客户端配置（server/device/poll_interval/auto_upload/auto_download/max_content_length/backend/panel_enabled/panel_port/panel_bind/panel_token）\n"
+		"  config [键] [值]           查看或修改客户端配置（server/device/poll_interval/auto_upload/auto_download/max_content_length/backend/panel_enabled/panel_port/panel_bind/panel_token/history_sync_enabled/history_sync_shells）\n"
 		"  login <用户名> [--password <密码>] [--device <名称>]\n"
 		"                             登录 Cloudflare 服务并保存会话令牌\n"
 		"  logout                     退出登录并清除本地令牌\n"
@@ -54,13 +58,18 @@ void print_help() {
 		"                             查看云端剪贴板历史\n"
 		"  delete --id N              删除指定历史记录\n"
 		"  clear [--device 名称]      清空历史（默认清空全部）\n"
-		"  devices                    查看当前账号的已登录设备\n\n"
+		"  devices                    查看当前账号的已登录设备\n"
+		"  hook [--] <命令>           供 Shell 钩子调用：把命令写入本地暂存（不访问网络）\n"
+		"  install-hooks [shell...]   向 bash/zsh/fish 启动脚本写入历史命令钩子（默认按 history_sync_shells）\n"
+		"  uninstall-hooks            移除已写入的 Shell 历史命令钩子\n"
+		"  history-import [--limit N] 手动把最近 N 条 Shell 历史命令同步到云端（默认 20）\n\n"
 		"示例:\n"
 		"  net-clipboard-cli set-server https://clipboard.zetai.site\n"
 		"  net-clipboard-cli login admin\n"
 		"  net-clipboard-cli panel --open\n"
 		"  net-clipboard-cli print\n"
-		"  echo 'hello' | net-clipboard-cli set\n",
+		"  echo 'hello' | net-clipboard-cli set\n"
+		"  net-clipboard-cli config history_sync_enabled true && net-clipboard-cli install-hooks\n",
 		kVersion);
 }
 
@@ -182,6 +191,113 @@ void print_panel_addresses(const nc::Config& cfg, const std::string& prefix) {
 	std::printf("%shttp://%s:%s/\n", prefix.c_str(), bind.c_str(), port.c_str());
 }
 
+const char* kHookBeginMarker = "# >>> net-clipboard shell history hook >>>";
+const char* kHookEndMarker = "# <<< net-clipboard shell history hook <<<";
+
+std::string cli_home_dir() {
+	const char* home = std::getenv("HOME");
+	return home && *home ? std::string(home) : std::string(".");
+}
+
+std::string hook_rc_path(const std::string& shell) {
+	std::string home = cli_home_dir();
+	if (shell == "bash") return home + "/.bashrc";
+	if (shell == "zsh") return home + "/.zshrc";
+	if (shell == "fish") {
+		const char* xdg = std::getenv("XDG_CONFIG_HOME");
+		std::string base = (xdg && *xdg && *xdg == '/') ? std::string(xdg) : home + "/.config";
+		return base + "/fish/config.fish";
+	}
+	return "";
+}
+
+std::string hook_block_for(const std::string& shell) {
+	if (shell == "bash") {
+		return std::string(kHookBeginMarker) + "\n"
+			"__nc_history_hook() {\n"
+			"\tlocal __nc_cmd\n"
+			"\t__nc_cmd=\"$(HISTTIMEFORMAT= builtin history 1 2>/dev/null)\"\n"
+			"\t__nc_cmd=\"${__nc_cmd#\"${__nc_cmd%%[![:space:]]*}\"}\"\n"
+			"\t__nc_cmd=\"${__nc_cmd#* }\"\n"
+			"\t__nc_cmd=\"${__nc_cmd#\"${__nc_cmd%%[![:space:]]*}\"}\"\n"
+			"\tif [ -n \"$__nc_cmd\" ]; then\n"
+			"\t\tcommand net-clipboard-cli hook -- \"$__nc_cmd\" >/dev/null 2>&1\n"
+			"\tfi\n"
+			"}\n"
+			"case \";${PROMPT_COMMAND:-};\" in\n"
+			"\t*\";__nc_history_hook;\"*) ;;\n"
+			"\t*) PROMPT_COMMAND=\"__nc_history_hook${PROMPT_COMMAND:+;$PROMPT_COMMAND}\" ;;\n"
+			"esac\n" +
+			std::string(kHookEndMarker) + "\n";
+	}
+	if (shell == "zsh") {
+		return std::string(kHookBeginMarker) + "\n"
+			"__nc_history_hook() {\n"
+			"\tlocal __nc_cmd\n"
+			"\t__nc_cmd=\"$(fc -ln -1 2>/dev/null)\"\n"
+			"\t__nc_cmd=\"${__nc_cmd#\"${__nc_cmd%%[![:space:]]*}\"}\"\n"
+			"\tif [ -n \"$__nc_cmd\" ]; then\n"
+			"\t\tcommand net-clipboard-cli hook -- \"$__nc_cmd\" >/dev/null 2>&1\n"
+			"\tfi\n"
+			"}\n"
+			"autoload -Uz add-zsh-hook 2>/dev/null && add-zsh-hook precmd __nc_history_hook\n" +
+			std::string(kHookEndMarker) + "\n";
+	}
+	if (shell == "fish") {
+		return std::string(kHookBeginMarker) + "\n"
+			"function __nc_history_hook --on-event fish_postexec\n"
+			"    if set -q __nc_in_history_hook\n"
+			"        return\n"
+			"    end\n"
+			"    set -l __nc_cmd $argv[1]\n"
+			"    if test -z \"$__nc_cmd\"\n"
+			"        return\n"
+			"    end\n"
+			"    if string match -q 'net-clipboard-cli *' -- \"$__nc_cmd\"\n"
+			"        return\n"
+			"    end\n"
+			"    set -g __nc_in_history_hook 1\n"
+			"    net-clipboard-cli hook -- \"$__nc_cmd\" >/dev/null 2>&1\n"
+			"    set -e __nc_in_history_hook\n"
+			"end\n" +
+			std::string(kHookEndMarker) + "\n";
+	}
+	return "";
+}
+
+bool update_hook_file(const std::string& path, const std::string& block, bool install, std::string* error) {
+	std::string content;
+	nc::read_file(path, content);
+	for (;;) {
+		std::size_t b = content.find(kHookBeginMarker);
+		if (b == std::string::npos) break;
+		std::size_t e = content.find(kHookEndMarker, b);
+		if (e == std::string::npos) {
+			content.erase(b);
+			break;
+		}
+		e += std::strlen(kHookEndMarker);
+		if (e < content.size() && content[e] == '\n') ++e;
+		content.erase(b, e - b);
+	}
+	while (!content.empty() && (content.back() == '\n' || content.back() == '\r')) content.pop_back();
+	if (!content.empty()) content.push_back('\n');
+	if (install && !block.empty()) {
+		if (!content.empty()) content.push_back('\n');
+		content += block;
+	} 
+	std::size_t slash = path.rfind('/');
+	if (slash != std::string::npos && slash > 0) nc::make_dirs(path.substr(0, slash));
+	if (!nc::write_file_atomic(path, content)) {
+		if (error) *error = "无法写入 " + path;
+		return false;
+	}
+#ifndef _WIN32
+	::chmod(path.c_str(), 0644);
+#endif
+	return true;
+}
+
 void show_config(const nc::Config& cfg, const std::string& key) {
 	std::string masked_token;
 	if (!cfg.token.empty()) {
@@ -189,14 +305,15 @@ void show_config(const nc::Config& cfg, const std::string& key) {
 	}
 	if (key.empty()) {
 		std::string bind = cfg.panel_bind.empty() ? "127.0.0.1" : cfg.panel_bind;
-		std::printf("服务器地址: %s\n登录账号:   %s\n会话令牌:   %s\n设备名称:   %s\n设备 ID:    %s\n剪贴板后端: %s\n轮询间隔:   %d 秒\n自动上传:   %s\n自动下载:   %s\n内容上限:   %d\n最后记录:   %lld\nWeb 面板:   %s（监听 %s:%d，访问令牌: %s）\n",
+		std::printf("服务器地址: %s\n登录账号:   %s\n会话令牌:   %s\n设备名称:   %s\n设备 ID:    %s\n剪贴板后端: %s\n轮询间隔:   %d 秒\n自动上传:   %s\n自动下载:   %s\n内容上限:   %d\n最后记录:   %lld\nWeb 面板:   %s（监听 %s:%d，访问令牌: %s）\nShell 历史: %s（Shell: %s）\n",
 					cfg.server_url().c_str(), cfg.username.empty() ? "(未登录)" : cfg.username.c_str(),
 					masked_token.empty() ? "(未登录)" : masked_token.c_str(),
 					cfg.effective_device().c_str(), cfg.device_id.c_str(), cfg.backend.c_str(),
 					cfg.poll_interval, cfg.auto_upload ? "是" : "否", cfg.auto_download ? "是" : "否",
 					cfg.max_content_length, static_cast<long long>(cfg.last_seen_id),
 					cfg.panel_enabled ? "已启用" : "已停用", bind.c_str(), cfg.panel_port,
-					cfg.panel_token.empty() ? "未设置" : "已设置");
+					cfg.panel_token.empty() ? "未设置" : "已设置",
+					cfg.history_sync_enabled ? "自动同步已开启" : "未开启", cfg.history_sync_shells.c_str());
 		if (cfg.panel_enabled) print_panel_addresses(cfg, "            地址: ");
 		return;
 	}
@@ -214,6 +331,8 @@ void show_config(const nc::Config& cfg, const std::string& key) {
 	else if (key == "panel_port") std::printf("%d\n", cfg.panel_port);
 	else if (key == "panel_bind") std::printf("%s\n", cfg.panel_bind.c_str());
 	else if (key == "panel_token") std::printf("%s\n", cfg.panel_token.c_str());
+	else if (key == "history_sync_enabled") std::printf("%s\n", cfg.history_sync_enabled ? "true" : "false");
+	else if (key == "history_sync_shells") std::printf("%s\n", cfg.history_sync_shells.c_str());
 	else {
 		std::cerr << "未知配置项: " << key << "\n";
 		std::exit(2);
@@ -254,6 +373,10 @@ bool set_config_value(nc::Config& cfg, const std::string& key, const std::string
 		std::string token = trim(value);
 		if (token == "auto" || token == "random" || token == "generate") token = nc::random_token(24);
 		cfg.panel_token = token;
+	} else if (key == "history_sync_enabled") {
+		cfg.history_sync_enabled = (value == "1" || value == "true" || value == "yes" || value == "on");
+	} else if (key == "history_sync_shells") {
+		cfg.history_sync_shells = nc::normalize_shell_list(value);
 	} else if (key == "regenerate_device_id") cfg.device_id = nc::uuid_v4();
 	else {
 		std::cerr << "不支持修改的配置项: " << key << "\n";
@@ -309,6 +432,93 @@ int main(int argc, char** argv) {
 			return 1;
 		}
 		std::printf("已更新配置: %s\n", rest[0].c_str());
+		if (rest[0] == "history_sync_enabled" && cfg.history_sync_enabled) {
+			std::printf("开启后仅同步之后新增的 Shell 历史命令；bash 实时捕获需执行 net-clipboard-cli install-hooks\n");
+		}
+		return 0;
+	}
+
+	if (cmd == "hook") {
+		// 由 shell 钩子调用：仅在开启历史同步时写入本地暂存，快速返回且不访问网络
+		if (!cfg.history_sync_enabled) return 0;
+		std::string command_text;
+		for (const auto& a : rest) {
+			if (a == "--") continue;
+			if (!command_text.empty()) command_text += " ";
+			command_text += a;
+		}
+		if (trim(command_text).empty()) {
+			std::ostringstream buffer;
+			buffer << std::cin.rdbuf();
+			command_text = buffer.str();
+		}
+		nc::HistorySync::append_hook_command(cfg, command_text);
+		return 0;
+	}
+
+	if (cmd == "install-hooks" || cmd == "uninstall-hooks") {
+		bool install = cmd == "install-hooks";
+		std::vector<std::string> selected;
+		for (const auto& a : rest) {
+			if (a.rfind("--", 0) == 0) continue;
+			selected.push_back(a);
+		}
+		std::string shell_list;
+		if (selected.empty()) {
+			shell_list = nc::normalize_shell_list(cfg.history_sync_shells);
+		} else {
+			for (std::size_t i = 0; i < selected.size(); ++i) {
+				if (i) shell_list += ",";
+				shell_list += selected[i];
+			}
+			shell_list = nc::normalize_shell_list(shell_list);
+		}
+		std::vector<std::string> shells;
+		std::size_t pos = 0;
+		while (pos <= shell_list.size()) {
+			std::size_t comma = shell_list.find(',', pos);
+			shells.push_back(shell_list.substr(pos, comma == std::string::npos ? std::string::npos : comma - pos));
+			if (comma == std::string::npos) break;
+			pos = comma + 1;
+		}
+		int changed = 0;
+		for (const std::string& shell : shells) {
+			std::string path = hook_rc_path(shell);
+			if (path.empty()) continue;
+			std::string block = install ? hook_block_for(shell) : "";
+			std::string err;
+			if (!update_hook_file(path, block, install, &err)) {
+				std::cerr << "失败: " << err << "\n";
+				return 1;
+			}
+			std::printf("%s %s 钩子: %s\n", install ? "已写入" : "已移除", shell.c_str(), path.c_str());
+			++changed;
+		}
+		if (changed == 0) {
+			std::cerr << "未匹配到可用的 Shell（支持 bash / zsh / fish）\n";
+			return 1;
+		}
+		std::printf("重新打开终端或执行 source 对应启动脚本后生效；需先 net-clipboard-cli config history_sync_enabled true\n");
+		return 0;
+	}
+
+	if (cmd == "history-import") {
+		if (!require_login(cfg)) return 1;
+		int limit = 20;
+		std::string limit_str = flag_value(rest, "--limit");
+		if (!limit_str.empty()) {
+			int parsed = std::atoi(limit_str.c_str());
+			if (parsed > 0) limit = parsed;
+		}
+		nc::HistorySync hs(cfg, api);
+		std::string err;
+		int uploaded = hs.import_recent(limit, &err);
+		if (uploaded < 0) {
+			std::cerr << "导入失败: " << err << "\n";
+			return 1;
+		}
+		std::printf("已同步 %d 条 Shell 历史命令到云端剪贴板历史（设备: %s · Shell）\n", uploaded,
+					cfg.effective_device().c_str());
 		return 0;
 	}
 

@@ -41,6 +41,8 @@ void apply_key(Config& cfg, const std::string& key, const std::string& value) {
 	}
 	else if (key == "panel_bind") cfg.panel_bind = value;
 	else if (key == "panel_token") cfg.panel_token = value;
+	else if (key == "history_sync_enabled") cfg.history_sync_enabled = (value == "1" || value == "true" || value == "yes");
+	else if (key == "history_sync_shells") cfg.history_sync_shells = value;
 	else if (key == "max_content_length") {
 		try { cfg.max_content_length = std::stoi(value); } catch (...) {}
 	} else if (key == "last_seen_id") {
@@ -116,6 +118,10 @@ void Config::load() {
 			panel_port = json_int(doc, "panel_port", panel_port);
 			panel_bind = json_str(doc, "panel_bind", panel_bind);
 			panel_token = json_str(doc, "panel_token", panel_token);
+			history_sync_enabled = json_bool(doc, "history_sync_enabled", history_sync_enabled);
+			if (!json_str(doc, "history_sync_shells").empty()) {
+				history_sync_shells = json_str(doc, "history_sync_shells");
+			}
 			if (const Json* v = doc.get("last_seen_id"); v && v->is_number()) {
 				last_seen_id = v->as_int();
 			}
@@ -129,6 +135,7 @@ void Config::load() {
 	if (panel_port < 1 || panel_port > 65535) panel_port = 8765;
 	panel_bind = trim(panel_bind);
 	if (panel_bind.empty()) panel_bind = "127.0.0.1";
+	if (trim(history_sync_shells).empty()) history_sync_shells = "bash,zsh,fish";
 	if (max_content_length < 1) max_content_length = 100000;
 	while (!server.empty() && server.back() == '/') server.pop_back();
 	if (device_id.empty()) device_id = uuid_v4();
@@ -153,6 +160,8 @@ bool Config::save_user() const {
 	doc.set("panel_port", Json::integer(panel_port));
 	doc.set("panel_bind", Json::string(panel_bind));
 	doc.set("panel_token", Json::string(panel_token));
+	doc.set("history_sync_enabled", Json::boolean(history_sync_enabled));
+	doc.set("history_sync_shells", Json::string(history_sync_shells));
 	std::size_t slash = user_config_path.rfind('/');
 	if (slash != std::string::npos && !make_dirs(user_config_path.substr(0, slash))) return false;
 	if (!write_file_atomic(user_config_path, doc.dump())) return false;

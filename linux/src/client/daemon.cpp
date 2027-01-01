@@ -19,6 +19,7 @@
 #include "../core/util.h"
 #include "api.h"
 #include "clipboard.h"
+#include "history_sync.h"
 #include "panel.h"
 #include "sync.h"
 
@@ -88,6 +89,7 @@ int main(int argc, char** argv) {
 	nc::LocalClipboard clipboard(config);
 	nc::ApiClient api(config.server_url(), config.token);
 	nc::SyncEngine sync(config, clipboard, api);
+	nc::HistorySync history_sync(config, api);
 
 	log_info("net-clipboardd " + std::string(kVersion) + " 启动，服务器: " + config.server_url());
 	log_info("本机剪贴板后端: " + clipboard.backend_name() + "（可用: " +
@@ -126,6 +128,7 @@ int main(int argc, char** argv) {
 	int heartbeat_every = 6;
 	int heartbeat_counter = 0;
 	std::string last_status;
+	std::string last_history_status;
 
 	while (g_running.load()) {
 		int interval = config.poll_interval;
@@ -156,6 +159,8 @@ int main(int argc, char** argv) {
 			config.max_content_length = fresh.max_content_length;
 			config.backend = fresh.backend;
 			config.last_seen_id = fresh.last_seen_id;
+			config.history_sync_enabled = fresh.history_sync_enabled;
+			config.history_sync_shells = fresh.history_sync_shells;
 			interval = config.poll_interval;
 
 			if (!config.token.empty()) {
@@ -170,6 +175,14 @@ int main(int argc, char** argv) {
 			if (!status.empty() && status != last_status) {
 				log_info(status);
 				last_status = status;
+			}
+
+			// Shell 历史命令自动读取（默认关闭，开启后仅同步新增命令）
+			std::string history_status;
+			history_sync.tick(&history_status);
+			if (!history_status.empty() && history_status != last_history_status) {
+				log_info(history_status);
+				last_history_status = history_status;
 			}
 		}
 		if (once) break;

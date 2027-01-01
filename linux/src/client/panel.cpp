@@ -17,6 +17,7 @@
 #endif
 
 #include "../core/crypto.h"
+#include "../core/shell_history.h"
 #include "../core/util.h"
 
 namespace nc {
@@ -82,6 +83,8 @@ Json config_to_json(const Config& cfg) {
 	obj.set("panel_port", Json::integer(cfg.panel_port));
 	obj.set("panel_bind", Json::string(cfg.panel_bind));
 	obj.set("panel_token_set", Json::boolean(!cfg.panel_token.empty()));
+	obj.set("history_sync_enabled", Json::boolean(cfg.history_sync_enabled));
+	obj.set("history_sync_shells", Json::string(cfg.history_sync_shells));
 	return obj;
 }
 
@@ -528,6 +531,12 @@ HttpResponse PanelServer::api_config_set(const HttpRequest& req) {
 			return error_json(400, "剪贴板后端必须是 auto / wayland / x11 / internal");
 		}
 		config_.backend = backend;
+	}
+	if (const Json* v = body.get("history_sync_enabled"); v && v->is_bool()) {
+		config_.history_sync_enabled = v->as_bool();
+	}
+	if (const Json* v = body.get("history_sync_shells"); v && v->is_string()) {
+		config_.history_sync_shells = normalize_shell_list(v->as_string());
 	}
 	if (const Json* v = body.get("regenerate_device_id"); v && v->is_bool() && v->as_bool()) {
 		config_.device_id = uuid_v4();

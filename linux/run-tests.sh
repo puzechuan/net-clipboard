@@ -15,9 +15,11 @@ mkdir -p "$ROOT/build"
 	"$ROOT/src/core/util.cpp" \
 	"$ROOT/src/core/config.cpp" \
 	"$ROOT/src/core/http.cpp" \
+	"$ROOT/src/core/shell_history.cpp" \
 	"$ROOT/src/client/clipboard.cpp" \
 	"$ROOT/src/client/api.cpp" \
 	"$ROOT/src/client/sync.cpp" \
+	"$ROOT/src/client/history_sync.cpp" \
 	"$ROOT/src/client/panel.cpp" \
 	"$ROOT/tests/test_core.cpp" \
 	-o "$ROOT/build/nc_tests" $EXTRA_LIBS

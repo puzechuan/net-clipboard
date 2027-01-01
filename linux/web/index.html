@@ -199,6 +199,12 @@
 							</label>
 							<label class="check"><input id="cfgAutoUpload" type="checkbox" /><span>自动上传本机剪贴板变化</span></label>
 							<label class="check"><input id="cfgAutoDownload" type="checkbox" /><span>自动接收云端更新到本机</span></label>
+							<label class="check"><input id="cfgHistorySync" type="checkbox" /><span>自动同步 Shell 历史命令到云端（默认关闭）</span></label>
+							<label class="field">
+								<span>历史来源 Shell（逗号分隔，auto 表示全部）</span>
+								<input id="cfgHistoryShells" type="text" placeholder="bash,zsh,fish" autocomplete="off" />
+							</label>
+							<p class="muted small">开启后仅上传开启之后新增的命令；bash 需在终端执行 net-clipboard-cli install-hooks 才能实时捕获。</p>
 							<div class="btn-row">
 								<button class="btn primary" type="submit">保存设置</button>
 								<button class="btn" id="regenDeviceBtn" type="button">重置设备 ID</button>

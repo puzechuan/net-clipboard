@@ -180,6 +180,8 @@
 			$("#cfgMax").value = st.max_content_length;
 			$("#cfgAutoUpload").checked = Boolean(st.auto_upload);
 			$("#cfgAutoDownload").checked = Boolean(st.auto_download);
+			$("#cfgHistorySync").checked = Boolean(st.history_sync_enabled);
+			$("#cfgHistoryShells").value = st.history_sync_shells || "bash,zsh,fish";
 		}
 		if (!state.serverDirty) {
 			$("#cfgServer").value = st.server || "";
@@ -565,7 +567,7 @@
 			}
 		});
 
-		["#cfgDevice", "#cfgPoll", "#cfgBackend", "#cfgMax", "#cfgAutoUpload", "#cfgAutoDownload"].forEach((sel) => {
+		["#cfgDevice", "#cfgPoll", "#cfgBackend", "#cfgMax", "#cfgAutoUpload", "#cfgAutoDownload", "#cfgHistorySync", "#cfgHistoryShells"].forEach((sel) => {
 			$(sel).addEventListener("input", () => {
 				state.configDirty = true;
 			});
@@ -586,6 +588,8 @@
 				max_content_length: Number($("#cfgMax").value) || 100000,
 				auto_upload: $("#cfgAutoUpload").checked,
 				auto_download: $("#cfgAutoDownload").checked,
+				history_sync_enabled: $("#cfgHistorySync").checked,
+				history_sync_shells: $("#cfgHistoryShells").value.trim() || "auto",
 			};
 			try {
 				await api("/api/config", { method: "POST", body: body });

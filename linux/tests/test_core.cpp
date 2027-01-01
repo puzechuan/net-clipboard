@@ -22,12 +22,14 @@
 
 #include "../src/client/api.h"
 #include "../src/client/clipboard.h"
+#include "../src/client/history_sync.h"
 #include "../src/client/panel.h"
 #include "../src/client/sync.h"
 #include "../src/core/config.h"
 #include "../src/core/crypto.h"
 #include "../src/core/http.h"
 #include "../src/core/json.h"
+#include "../src/core/shell_history.h"
 #include "../src/core/util.h"
 
 namespace {
@@ -696,6 +698,161 @@ void test_panel(const std::string& dir) {
 
 	clean_dir(dir);
 }
+
+void test_shell_history() {
+	std::vector<nc::ShellHistoryEntry> bash =
+		nc::parse_bash_history("#1700000001\necho one\nls -la\n#1700000002\necho multi \\\nline\n");
+	check(bash.size() == 3, "bash history entry count");
+	check(bash[0].command == "echo one" && bash[0].timestamp == 1700000001, "bash plain command + timestamp");
+	check(bash[1].command == "ls -la" && bash[1].timestamp == 0, "bash command without timestamp");
+	check(bash[2].command == "echo multi \nline", "bash continuation line joined");
+
+	std::vector<nc::ShellHistoryEntry> zsh =
+		nc::parse_zsh_history(": 1700000010:5;git status\nplain-command\n: 1700000011:0;echo hi \\\nthere\n");
+	check(zsh.size() == 3 && zsh[0].command == "git status" && zsh[0].timestamp == 1700000010,
+		  "zsh extended history format");
+	check(zsh[1].command == "plain-command" && zsh[1].timestamp == 0, "zsh plain line");
+	check(zsh[2].command == "echo hi \nthere", "zsh continuation line joined");
+
+	std::vector<nc::ShellHistoryEntry> fish =
+		nc::parse_fish_history("- cmd: echo hello\\nworld\n  when: 1700000020\n- cmd: ls\\\\dir\n  when: 1700000021\n");
+	check(fish.size() == 2 && fish[0].command == "echo hello\nworld" && fish[0].timestamp == 1700000020,
+		  "fish cmd escape");
+	check(fish[1].command == "ls\\dir" && fish[1].timestamp == 1700000021, "fish backslash escape");
+
+	check(nc::normalize_shell_list(" ZSH, bash,zsh ") == "bash,zsh", "normalize shell list");
+	check(nc::normalize_shell_list("auto") == "bash,zsh,fish", "normalize auto shells");
+	check(nc::normalize_shell_list("bogus") == "bash,zsh,fish", "normalize invalid falls back to all");
+	check(nc::command_fingerprint("ls -la") == nc::command_fingerprint("ls -la") &&
+			  nc::command_fingerprint("ls -la") != nc::command_fingerprint("ls -l"),
+		  "command fingerprint stable and distinct");
+
+	// 发现历史文件：遵循 HOME、~/.zshrc HISTFILE、XDG_DATA_HOME 与 shell 过滤
+	const char* old_home = std::getenv("HOME");
+	std::string saved_home = old_home ? old_home : "";
+	std::string base = "build/test/shell_history";
+	clean_dir(base);
+	nc::make_dirs(base + "/home");
+	nc::write_file_atomic(base + "/home/.zshrc", "HISTFILE=~/custom_zsh_hist\n");
+	::setenv("HOME", (base + "/home").c_str(), 1);
+	::unsetenv("HISTFILE");
+	::unsetenv("XDG_DATA_HOME");
+	std::vector<nc::ShellHistorySource> all = nc::discover_shell_history("auto");
+	check(all.size() == 3 && all[0].shell == "bash" && all[0].path == base + "/home/.bash_history",
+		  "discover bash history path");
+	check(all[1].shell == "zsh" && all[1].path == base + "/home/custom_zsh_hist",
+		  "discover zsh history respects HISTFILE in .zshrc");
+	check(all[2].shell == "fish" && all[2].path == base + "/home/.local/share/fish/fish_history",
+		  "discover fish history path");
+	std::vector<nc::ShellHistorySource> only_zsh = nc::discover_shell_history("zsh");
+	check(only_zsh.size() == 1 && only_zsh[0].shell == "zsh", "discover shell filter");
+	if (saved_home.empty()) ::unsetenv("HOME");
+	else ::setenv("HOME", saved_home.c_str(), 1);
+	clean_dir(base);
+}
+
+void test_history_sync(const std::string& dir) {
+	clean_dir(dir);
+	nc::make_dirs(dir + "/home");
+	MockServer server;
+	nc::Config cfg;
+	cfg.system_config_path = dir + "/system.conf";
+	cfg.user_config_path = dir + "/user.json";
+	cfg.backend = "internal";
+	cfg.server = server.url();
+	cfg.token = "mock-token-1234567890";
+	cfg.history_sync_enabled = false;
+	cfg.history_sync_shells = "bash";
+
+	const char* old_home = std::getenv("HOME");
+	std::string saved_home = old_home ? old_home : "";
+	::setenv("HOME", (dir + "/home").c_str(), 1);
+	::unsetenv("HISTFILE");
+	::unsetenv("XDG_DATA_HOME");
+
+	std::string hist_path = dir + "/home/.bash_history";
+	check(nc::write_file_atomic(hist_path, "old command 1\nold command 2\n"), "write fake bash history");
+	nc::ApiClient api(cfg.server_url(), cfg.token);
+	nc::HistorySync hs(cfg, api);
+	std::string status;
+
+	// 默认关闭：不读取也不上传
+	check(hs.tick(&status) && server.push_count() == 0, "history sync disabled uploads nothing");
+
+	// 首次开启建立基线：已有历史不上传
+	cfg.history_sync_enabled = true;
+	check(hs.tick(&status) && server.push_count() == 0, "history baseline does not upload existing commands");
+	check(hs.tick(&status) && server.push_count() == 0, "history baseline idempotent");
+
+	// 追加新命令后自动上传，并推进 last_seen_id 防止剪贴板回环
+	{
+		std::ofstream out(hist_path, std::ios::app);
+		out << "echo new one\necho new two\n";
+	}
+	check(hs.tick(&status) && server.push_count() == 2, "new history commands uploaded");
+	check(cfg.last_seen_id == 2, "history upload advances last_seen_id");
+	check(status.find("2") != std::string::npos, "history status mentions uploaded count");
+	check(hs.tick(&status) && server.push_count() == 2, "next tick uploads nothing new");
+
+	// 重复命令按指纹去重，新命令照常上传
+	{
+		std::ofstream out(hist_path, std::ios::app);
+		out << "echo new two\necho new three\n";
+	}
+	check(hs.tick(&status) && server.push_count() == 3, "duplicate command skipped, new command uploaded");
+
+	// 文件被截断/轮转后从头读取新内容
+	check(nc::write_file_atomic(hist_path, "after rotate\n"), "rotate bash history");
+	check(hs.tick(&status) && server.push_count() == 4, "truncated history file read from start");
+
+	// shell 钩子暂存命令
+	check(nc::HistorySync::append_hook_command(cfg, "hook cmd alpha"), "append hook command");
+	check(nc::HistorySync::append_hook_command(cfg, "net-clipboard-cli hook -- self"), "hook ignores self command");
+	check(hs.tick(&status) && server.push_count() == 5, "hook spool command uploaded");
+	std::string spool_text;
+	check(!nc::read_file(nc::HistorySync::default_spool_path(cfg), spool_text) || spool_text.empty(),
+		  "hook spool cleared after consumption");
+
+	// 手动导入最近 N 条
+	{
+		std::ofstream out(hist_path, std::ios::app);
+		out << "imp1\nimp2\nimp3\n";
+	}
+	nc::HistorySync hs2(cfg, api);
+	std::string err;
+	int imported = hs2.import_recent(2, &err);
+	check(imported == 2 && server.push_count() == 7, "history-import uploads last N commands");
+	check(hs2.tick(&status) && server.push_count() == 7, "import advances offsets so tick skips them");
+
+	// 关闭期间不读取；重新开启重新建立基线，不补传关闭期间积累的命令
+	cfg.history_sync_enabled = false;
+	check(hs.tick(&status), "disabled tick resets baseline");
+	{
+		std::ofstream out(hist_path, std::ios::app);
+		out << "while disabled\n";
+	}
+	cfg.history_sync_enabled = true;
+	check(hs.tick(&status) && server.push_count() == 7, "re-enable baseline skips commands from disabled period");
+	{
+		std::ofstream out(hist_path, std::ios::app);
+		out << "after re-enable\n";
+	}
+	check(hs.tick(&status) && server.push_count() == 8, "commands after re-enable uploaded");
+
+	// 未登录不上传
+	cfg.token.clear();
+	api.set_token("");
+	{
+		std::ofstream out(hist_path, std::ios::app);
+		out << "while logged out\n";
+	}
+	check(hs.tick(&status) && server.push_count() == 8, "history sync waits for login");
+	check(status.find("等待登录") != std::string::npos, "history status waits for login");
+
+	if (saved_home.empty()) ::unsetenv("HOME");
+	else ::setenv("HOME", saved_home.c_str(), 1);
+	clean_dir(dir);
+}
 #endif
 
 }  // namespace
@@ -712,6 +869,8 @@ int main(int argc, char** argv) {
 #ifndef _WIN32
 	test_client_flow(base + "/client");
 	test_panel(base + "/panel");
+	test_shell_history();
+	test_history_sync(base + "/history_sync");
 #endif
 	clean_dir(base);
 	std::printf("单元测试: %d 项，失败 %d 项\n", g_checks, g_failures);

@@ -13,12 +13,14 @@ set(CORE_SOURCES
     src/core/util.cpp
     src/core/config.cpp
     src/core/http.cpp
+    src/core/shell_history.cpp
 )
 set(CLIENT_SOURCES
     ${CORE_SOURCES}
     src/client/clipboard.cpp
     src/client/api.cpp
     src/client/sync.cpp
+    src/client/history_sync.cpp
 )
 
 add_executable(net-clipboardd ${CLIENT_SOURCES} src/client/panel.cpp src/client/daemon.cpp)

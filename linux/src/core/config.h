@@ -30,6 +30,9 @@ struct Config {
 	int panel_port = 8765;
 	std::string panel_bind = "127.0.0.1";
 	std::string panel_token;
+	// Shell 历史命令自动同步（默认关闭，仅上传开启后新增的命令）
+	bool history_sync_enabled = false;
+	std::string history_sync_shells = "bash,zsh,fish";
 
 	Config();
 

@@ -9,12 +9,14 @@ CORE_SOURCES = \
 	src/core/json.cpp \
 	src/core/util.cpp \
 	src/core/config.cpp \
-	src/core/http.cpp
+	src/core/http.cpp \
+	src/core/shell_history.cpp
 
 CLIENT_SOURCES = $(CORE_SOURCES) \
 	src/client/clipboard.cpp \
 	src/client/api.cpp \
-	src/client/sync.cpp
+	src/client/sync.cpp \
+	src/client/history_sync.cpp
 
 DAEMON_SOURCES = $(CLIENT_SOURCES) src/client/panel.cpp src/client/daemon.cpp
 CLI_SOURCES = $(CLIENT_SOURCES) src/cli/main.cpp
