@@ -1,6 +1,6 @@
 # ZETAI 剪切板 · uni-app x 项目源码
 
-本目录是从 git 历史（提交 `b7b524e`）恢复的 uni-app x 客户端源码，对应 Android 离线打包工程 `../clipboard-app/` 的前端与 UTS 插件源码。
+本目录是从 git 历史（提交 `b7b524e`）恢复的 uni-app x 客户端源码，对应 Android 离线打包工程 `../build-app/` 的前端与 UTS 插件源码。
 
 - 应用名称：ZETAI剪切板
 - appid：`__UNI__851DFD2`
@@ -10,7 +10,7 @@
 ## 目录结构
 
 ```
-uniapp/
+source/
 ├── App.uvue                # 应用入口与全局样式
 ├── main.js
 ├── manifest.json           # 应用配置（appid、版本、权限、Vapor 配置等）
@@ -30,7 +30,7 @@ uniapp/
 2. 修改页面或 UTS 插件后，按蒸汽模式离线打包流程导出前端资源：
    `pages/`、`manifest.json` 等编译产物输出为 `app-service.js`、`app-config.js`、`bytes/`、`static/` 等文件。
 3. 将导出的前端资源覆盖到 Android 工程：
-   `../clipboard-app/clipboard/src/main/assets/apps/__UNI__851DFD2/www/`
-4. 在 `../clipboard-app/` 中重新构建 APK（见 `docs/build-android.md`）。
+   `../build-app/clipboard/src/main/assets/apps/__UNI__851DFD2/www/`
+4. 在 `../build-app/` 中重新构建 APK（见 `docs/build-android.md`）。
 
 > `unpackage/`、`.hbuilderx/` 等 HBuilderX 本地生成目录已在 `.gitignore` 中忽略，不随仓库提交。

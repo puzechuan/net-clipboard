@@ -10,8 +10,8 @@ web/
   public/             网页用户端（登录、剪贴板主页、控制台、下载页；作为 Worker 静态资源发布）
 download-site/        下载站（独立静态站，Cloudflare Pages 项目 net-clipboard-site）
 app/
-  uniapp/             uni-app x 客户端源码（Vapor 模式：页面、common、uni_modules 原生 UTS 插件）
-  clipboard-app/      Android 客户端工程（Gradle Kotlin DSL，含 app / clipboard / uts-clipboard-capture 模块）
+  source/             uni-app x 客户端源码（Vapor 模式：页面、common、uni_modules 原生 UTS 插件）
+  build-app/          Android 客户端工程（Gradle Kotlin DSL，含 app / clipboard / uts-clipboard-capture 模块）
 windows/              Windows 桌面端（Qt/C++，release/ 为打包产物）
 linux/                Linux 客户端（C++，net-clipboardd 同步守护 + CLI + 本地面板，deb 打包）
 ```
@@ -59,13 +59,13 @@ bash linux/build-deb.sh     # 生成 linux/dist/net-clipboard_<version>_amd64.de
 
 见 `windows/build-mingw.bat`、`windows/build-mingw.sh`、`windows/package-single-exe.py`，打包产物在 `windows/release/`。
 
-### Android（app/clipboard-app/）
+### Android（app/build-app/）
 
-用 Android Studio 打开 `app/clipboard-app`，或命令行构建：
+uni-app x 前端与 UTS 插件源码在 `app/source/`；用 Android Studio 打开 `app/build-app` 构建 APK（前端改动需重新导出覆盖 assets，见 `app/source/README.md`），或命令行构建：
 
 ```bash
-cd app/clipboard-app
+cd app/build-app
 ./gradlew :app:assembleArm64Release   # 渠道可选 arm64 / arm32 / x86，类型 Debug / Release
 ```
 
-`clipboard/libs/*.aar`（uni-app x 原生 SDK 基础库）与 `keystore/`、`keystore.properties` 不入库，准备方式见 `app/clipboard-app/README.md`。
+`clipboard/libs/*.aar`（uni-app x 原生 SDK 基础库）与 `keystore/`、`keystore.properties` 不入库，准备方式见 `app/build-app/README.md`。

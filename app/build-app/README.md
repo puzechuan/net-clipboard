@@ -10,7 +10,7 @@ Android Studio（Gradle Kotlin DSL）工程，对应 uni-app x **蒸汽模式（
 ## 目录结构
 
 ```
-clipboard-app/
+build-app/
 ├── app/                          # APK 主模块
 │   ├── build.gradle.kts          # applicationId、签名、版本、ABI 渠道、图标
 │   └── src/main/                 # AndroidManifest（UniApplication）、图标、主题、混淆规则
@@ -64,4 +64,4 @@ APK 输出在 `app/build/outputs/apk/<渠道>/<类型>/`。
 
 ## 前端资源
 
-`clipboard/src/main/assets/apps/__UNI__851DFD2/www/` 为 uni-app x 前端导出产物（`app-config.js`、`app-service.js`、`bytes/`、`static/` 等）。前端改动后需重新导出并覆盖该目录，再打包 APK。
+`clipboard/src/main/assets/apps/__UNI__851DFD2/www/` 为 uni-app x 前端导出产物（`app-config.js`、`app-service.js`、`bytes/`、`static/` 等）。前端与 UTS 插件源码位于 `../source/`（uni-app x 工程）；前端改动后需在 HBuilderX 中重新导出并覆盖该目录，再打包 APK。

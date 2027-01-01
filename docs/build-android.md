@@ -1,6 +1,6 @@
 # Android 客户端编译文档
 
-Android 客户端为 Android Studio Gradle（Kotlin DSL）工程，对应 uni-app x **蒸汽模式（Vapor）** 离线打包，源码位于 `app/clipboard-app/`；uni-app x 前端与 UTS 插件源码位于 `app/uniapp/`（从 git 历史恢复的原始工程，修改页面/插件后需重新导出前端资源覆盖到 Android 工程的 assets 目录，见第 4.4 节）。
+Android 客户端为 Android Studio Gradle（Kotlin DSL）工程，对应 uni-app x **蒸汽模式（Vapor）** 离线打包，打包工程位于 `app/build-app/`；uni-app x 前端与 UTS 插件源码位于 `app/source/`（从 git 历史恢复的原始工程，修改页面/插件后需重新导出前端资源覆盖到 Android 工程的 assets 目录，见第 4.4 节）。
 
 - 包名 / applicationId：`com.zetai.clipboard`
 - 应用 appid：`__UNI__851DFD2`
@@ -20,7 +20,7 @@ Android 客户端为 Android Studio Gradle（Kotlin DSL）工程，对应 uni-ap
 ## 2. 目录结构
 
 ```
-app/clipboard-app/
+app/build-app/
 ├── app/                          # APK 主模块
 │   ├── build.gradle.kts          # applicationId、签名、版本、ABI 渠道、图标
 │   └── src/main/                 # AndroidManifest（UniApplication）、图标、主题、混淆规则
@@ -39,7 +39,7 @@ app/clipboard-app/
 
 ## 3. 编译
 
-在 `app/clipboard-app/` 目录执行：
+在 `app/build-app/` 目录执行：
 
 ```bash
 ./gradlew :app:assembleArm64Debug     # 调试包（arm64）
@@ -48,7 +48,7 @@ app/clipboard-app/
 ./gradlew :app:assembleX86Release     # x86 模拟器
 ```
 
-Windows 命令行使用 `gradlew.bat`。也可以直接用 Android Studio 打开 `app/clipboard-app/`，选择对应 Build Variant 后构建。
+Windows 命令行使用 `gradlew.bat`。也可以直接用 Android Studio 打开 `app/build-app/`，选择对应 Build Variant 后构建。
 
 APK 输出路径：`app/build/outputs/apk/<渠道>/<debug|release>/`。
 

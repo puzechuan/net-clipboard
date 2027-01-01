@@ -17,7 +17,7 @@
 | Worker API + 网页用户端 | `workers/` + `web/public/` | `npx wrangler deploy`（`clipboard.zetai.site`） |
 | 下载站 | `download-site/` | Cloudflare Pages 项目 `net-clipboard-site` |
 | Windows 客户端 | `windows/` | GitHub / Gitee Release（`v1.0.0`） |
-| Android APK | `app/clipboard-app/` | GitHub / Gitee Release（`v1.0.0`） |
+| Android APK | `app/build-app/`（uni-app x 源码在 `app/source/`） | GitHub / Gitee Release（`v1.0.0`） |
 | Linux deb | `linux/` | GitHub / Gitee Release（`v1.0.0`） |
 
 > 发版时如果需要新版本号，需同步修改下载站 `download-site/_worker.js` 与 `web/public` 对应下载页里的下载基础地址、Worker `workers/src/honoApp/security.js` 中的 `DOWNLOAD_BASE_*` 常量，以及各端安装包名/版本号。
