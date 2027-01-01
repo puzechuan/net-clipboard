@@ -1,0 +1,5 @@
+# 构建产物：部署时放到 /opt/email-sender/email-sender.jar（约 34 MB，不随仓库跟踪）
+email-sender.jar
+
+# 运行时数据：/init 保存的 SQLite 配置库（含邮箱授权码、发信密钥哈希）
+data/

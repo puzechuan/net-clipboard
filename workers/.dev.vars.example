@@ -1,6 +1,8 @@
 # 复制为 .dev.vars 供本地开发使用（.dev.vars 被 git 忽略）
 # 线上通过 `wrangler secret put <名称>` 配置以下三个发信凭证；
 # MAIL_HOST / MAIL_PORT / MAIL_SSL / MAIL_NICKNAME 已在 wrangler.jsonc 的 vars 中配置。
+# MAIL_KEY 为邮件发送服务（workers/email-server）在 /init 中设置的发信授权 Key 明文，
+# 部署与对接步骤见 docs/deploy-email-server.md。
 MAIL_KEY=replace-with-email-sender-key
 MAIL_USERNAME=your-account@163.com
 MAIL_PASSWORD=replace-with-smtp-auth-code

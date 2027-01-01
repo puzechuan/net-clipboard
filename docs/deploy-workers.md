@@ -2,6 +2,8 @@
 
 本文档说明如何从零部署 ZETAI 剪切板服务端（Cloudflare Worker + D1 + 静态资源 `workers/public`），以及本地开发、初始化管理员、更新发布、回滚和排障。
 
+> 注册、找回密码等邮箱验证码依赖独立的邮件发送服务 `email-sender`（`workers/email-server/`，对外地址 `https://esend.zetai.site`）。该服务的部署、初始化与对接步骤见 [`docs/deploy-email-server.md`](./deploy-email-server.md)；本文第 4.5 节只列出与 Worker 相关的配置对应关系。
+
 ## 1. 架构概览
 
 ```
@@ -17,6 +19,10 @@ workers/
 │   └── service/          # 业务服务：用户、剪贴板、设备、控制台、初始化、发信、清理
 ├── migrations/           # D1 数据库迁移（0001~0008）
 ├── test/                 # vitest + Cloudflare 测试
+├── email-server/         # 邮件发送服务（独立部署，见 docs/deploy-email-server.md）
+│   ├── email-sender.jar  # Spring Boot 可执行 jar（构建产物，不入库）
+│   ├── deploy/           # systemd 单元与环境变量模板
+│   └── README.md         # 服务接口 / 参数 / 错误码说明
 ├── package.json
 └── .dev.vars.example     # 本地环境变量模板（复制为 .dev.vars 使用）
 ```
@@ -27,6 +33,7 @@ workers/
 - 通过 `ASSETS` 绑定直接提供 `workers/public/` 下的静态资源（网页用户端），并做访问策略校验。
 - 使用 D1（绑定名 `DB`，数据库 `net-clipboard-db`）保存用户、会话、剪贴板、验证码与系统设置。
 - 每周执行一次定时清理（Cron：UTC 周日 18:00 = 北京时间周一 02:00），删除 7 天前的剪贴板记录、过期会话与过期验证码。
+- 通过 HTTPS 调用邮件发送服务 `email-sender`（`MAIL_API_URL`）投递邮箱验证码，见 `docs/deploy-email-server.md`。
 
 ## 2. 前置条件
 
@@ -37,6 +44,7 @@ workers/
 | Cloudflare 账号 | 已开通 Workers 与 D1 |
 | 自定义域名（可选） | 域名已托管在 Cloudflare（本项目为 `zetai.site`） |
 | 认证方式 | `npx wrangler login` 浏览器授权，或使用环境变量 `CLOUDFLARE_API_TOKEN`（需 Workers、D1 编辑权限） |
+| 邮件发送服务（发验证码需要） | `workers/email-server/` 部署的 `email-sender`，对外 HTTPS 地址 `https://esend.zetai.site/email/send`；部署步骤见 `docs/deploy-email-server.md` |
 
 首次准备：
 
@@ -166,6 +174,30 @@ cp .dev.vars.example .dev.vars
 ```
 
 按模板填入本地用的 `MAIL_KEY`、`MAIL_USERNAME`、`MAIL_PASSWORD`、`MAIL_HOST` 等；本地不打算发信时可以留空，用已存在账号登录或只测不依赖邮件的接口。`.dev.vars` 中的值会覆盖 `wrangler.jsonc` 的同名变量。
+
+### 4.5 邮件发送服务（`email-sender`）对接配置
+
+Worker 的 `src/service/mail-service.js` 会把发信所需参数组装成 JSON 请求，POST 到 `MAIL_API_URL`（默认 `https://esend.zetai.site/email/send`）。完整的服务部署、systemd、HTTPS 反向代理与 `/init` 初始化步骤见 [`docs/deploy-email-server.md`](./deploy-email-server.md)，这里只列出两侧的配置对应关系：
+
+| Worker 配置（`workers/`） | 位置 | 对应 email-sender 侧 |
+|---------------------------|------|----------------------|
+| `MAIL_API_URL` | `wrangler.jsonc` vars | 服务对外地址 `https://esend.zetai.site/email/send` |
+| `MAIL_KEY` | Secret | `/init` 页面设置的发信授权 Key 明文（服务端只存 SHA-256），或 `EMAIL_SEND_KEY_SHA256` 对应明文 |
+| `MAIL_USERNAME` | Secret | 发件邮箱账号（SMTP 登录账号，随请求传给服务） |
+| `MAIL_PASSWORD` | Secret | 该邮箱的 SMTP 授权码（随请求传给服务） |
+| `MAIL_HOST` / `MAIL_PORT` / `MAIL_SSL` / `MAIL_NICKNAME` | `wrangler.jsonc` vars | 单次请求的 SMTP 主机 / 端口 / SSL / 发件人昵称 |
+
+部署顺序建议：
+
+1. 先按 `docs/deploy-email-server.md` 部署并启动 `email-sender`，通过 `curl -s https://esend.zetai.site/email/health` 确认 `status: UP`；
+2. 打开 `/init` 页面（推荐 SSH 隧道方式）保存默认发件账号，并设置**发信授权 Key**；
+3. 回到 `workers/`，配置 `MAIL_KEY`、`MAIL_USERNAME`、`MAIL_PASSWORD` 三个 Secret 与 `MAIL_API_URL` 等 vars，执行 `npx wrangler deploy`；
+4. 用注册页或 `POST /api/email-code` 实测验证码邮件。
+
+注意：
+
+- 若同时配置了 email-sender 的额外 API Key（`EMAIL_API_KEY` / `email.api-key`），请求还需携带 `X-API-Key` 头；当前 Worker 未发送该头，请保持 `EMAIL_API_KEY` 为空，否则发信会被 401 拒绝。
+- Worker 请求超时为 15 秒；email-sender 的 SMTP 连接过慢会被 Worker 记为失败（502）。
 
 ## 5. 本地开发与测试
 
@@ -344,7 +376,10 @@ npx wrangler pages deploy ../download-site --project-name=net-clipboard-site --b
 | 部署报找不到 D1 数据库 | `database_id` 未替换为你账号下的值 | 用 `npx wrangler d1 create net-clipboard-db` 的输出更新 `wrangler.jsonc` |
 | 接口报数据库表不存在 / no such table | 线上未应用迁移 | `npm run db:remote` 后重试 |
 | 注册/改密返回 503「邮件服务未配置」 | 缺少 `MAIL_*` Secret | 用 `npx wrangler secret put` 配置 `MAIL_KEY`/`MAIL_USERNAME`/`MAIL_PASSWORD`，确认 `MAIL_HOST` 已在 vars 中 |
-| 邮件发送失败 502 | 发信服务地址不可达或凭证错误 | 检查 `MAIL_API_URL`、发信服务状态与 SMTP 凭证 |
+| 邮件发送失败 502 | 发信服务地址不可达或凭证错误 | 检查 `MAIL_API_URL`、发信服务状态（`curl -s https://esend.zetai.site/email/health`）与 SMTP 凭证，详见 `docs/deploy-email-server.md` |
+| 发信服务返回 401「发信密钥 key 不正确」 | Worker `MAIL_KEY` 与 email-sender 的 `/init` 发信授权 Key / `EMAIL_SEND_KEY_SHA256` 不一致 | 按 `docs/deploy-email-server.md` 第 5、6 节重新对齐 Key 并 `wrangler secret put MAIL_KEY` |
+| 发信服务返回 503「邮件系统未初始化」 | email-sender 未保存默认发件账号且请求参数不全 | 在 `/init` 保存默认发件账号，或确认 Worker 已配置 `MAIL_USERNAME` / `MAIL_PASSWORD` / `MAIL_HOST` |
+| 发信服务连不上 / 超时 | email-sender 未启动、反向代理/证书异常或端口未放通 | `systemctl status email-sender`、`journalctl -u email-sender`，并参考 `docs/deploy-email-server.md` 第 8 节 |
 | 访问 `/init` 提示初始化密钥摘要未配置 | `INIT_SECRET_SHA256` 为空 | 按第 4.3 节生成摘要写入 vars 并重新部署 |
 | 部署时报静态资源目录不存在 | 不在 `workers/` 目录执行，或 `workers/public` 被移动 | 在 `workers/` 下执行；确认 `workers/public` 存在 |
 | 本地测试失败提示 Node 版本过低 | Node.js < 20 | 升级 Node.js 至 20+ |

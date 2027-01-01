@@ -7,6 +7,7 @@
 ```
 workers/              Cloudflare Worker 服务端（API、D1 迁移、单测、wrangler 配置）
   public/             网页用户端静态资源（登录、剪贴板主页、控制台、下载页；随 Worker 一起发布）
+  email-server/       邮件发送服务（Spring Boot 单 jar + systemd/反代部署模板，供 Worker 发送验证码邮件）
 download-site/        下载站（独立静态站，Cloudflare Pages 项目 net-clipboard-site）
 app/
   source/             uni-app x 客户端源码（Vapor 模式：页面、common、uni_modules 原生 UTS 插件）
@@ -21,6 +22,7 @@ linux/                Linux 客户端（C++，net-clipboardd 同步守护 + CLI 
 
 - [docs/README.md](docs/README.md)：文档索引与发版产物总览
 - [docs/deploy-workers.md](docs/deploy-workers.md)：Worker 部署（D1、迁移、变量/Secret、初始化管理员、域名、定时任务、回滚与排障）
+- [docs/deploy-email-server.md](docs/deploy-email-server.md)：邮件发送服务（email-sender）部署（JDK、systemd、HTTPS 反代、`/init` 初始化、对接 Worker、备份与排障）
 - [docs/build-web.md](docs/build-web.md)：网页用户端与下载站（Pages）说明及发布
 - [docs/build-windows.md](docs/build-windows.md)：Windows 客户端编译与单文件 exe 打包
 - [docs/build-linux.md](docs/build-linux.md)：Linux 客户端编译、测试与 deb 打包
